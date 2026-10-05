@@ -1,6 +1,6 @@
-export * from "./majik-envelope";
-export type * from "./core/types";
+export * from "./majik-envelope.js";
+export type * from "./core/types.js";
 
-export * from "./core/error";
+export * from "./core/error.js";
 
-export * from "./core/message-envelope";
+export * from "./core/message-envelope.js";

@@ -8,6 +8,13 @@
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
   "files": [
     "dist"
   ],
@@ -51,7 +58,7 @@
   },
   "dependencies": {
     "@bokuweb/zstd-wasm": "^0.0.27",
-    "@majikah/majik-contact": "^0.1.1",
+    "@majikah/majik-contact": "^0.2.0",
     "@noble/hashes": "^2.3.0",
     "@noble/post-quantum": "^0.7.1",
     "@stablelib/aes": "^2.0.1",
@@ -64,6 +71,7 @@
     "fflate": "^0.8.3"
   },
   "devDependencies": {
+    "@majikah/majik-key": "^1.0.2",
     "@types/ed2curve": "^0.2.4",
     "@types/node": "^26.6.4",
     "typescript": "^7.0.2",

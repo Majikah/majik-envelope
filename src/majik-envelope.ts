@@ -5,14 +5,14 @@ import {
   IV_LENGTH,
   mlKemEncapsulate,
   mlKemDecapsulate,
-} from "./core/crypto/crypto-provider";
+} from "./core/crypto/crypto-provider.js";
 import {
   arrayBufferToBase64,
   arrayToBase64,
   base64ToArrayBuffer,
   base64ToUint8Array,
-} from "./core/utils";
-import { MajikCompressor } from "./core/compressor/majik-compressor";
+} from "./core/utils.js";
+import { MajikCompressor } from "./core/compressor/majik-compressor.js";
 import type {
   EnvelopePayload,
   GroupKey,
@@ -20,8 +20,8 @@ import type {
   MajikEnvelopeJSON,
   MajikKeyFingerprint,
   SinglePayload,
-} from "./core/types";
-import { MajikEnvelopeError } from "./core/error";
+} from "./core/types.js";
+import { MajikEnvelopeError } from "./core/error.js";
 import { MajikContact } from "@majikah/majik-contact";
 
 // ─── Constants ────────────────────────────────────────────────────────────────

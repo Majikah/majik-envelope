@@ -10,10 +10,11 @@ import { Buffer } from "node:buffer";
 
 import { describe, it, expect, vi, beforeAll } from "vitest";
 import { MajikEnvelope } from "../src/majik-envelope";
-import { generateMlKemKeypair } from "../src/core/crypto/crypto-provider";
+
 import { MajikEnvelopeError } from "../src/core/error";
 import type { MajikIdentity, MajikRecipient } from "../src/majik-envelope";
 import type { MajikContact } from "@majikah/majik-contact";
+import { getTestKey } from "./helpers/crypto";
 
 const CRYPTO_TIMEOUT = 30_000;
 
@@ -42,17 +43,15 @@ interface TestUser {
 }
 
 /** Generates a real ML-KEM-768 keypair for use in test envelopes */
-function createTestUser(name: string): TestUser {
-  const keys = generateMlKemKeypair();
+async function createTestUser(name: string): Promise<TestUser> {
+  const newKey = await getTestKey(name);
 
-  // Real fingerprints in MajikMessage are 32-byte Base64 strings (SHA-256)
-  // We MUST use valid base64 here, otherwise MajikEnvelope.toBinary() will throw.
-  const fingerprintBytes = new Uint8Array(32).fill(name.charCodeAt(0));
-  const fingerprint = Buffer.from(fingerprintBytes).toString("base64");
-
+  const fingerprint = newKey.fingerprint;
+  const mlKemPublicKey = newKey.getPublicKey("pq:ml-kem-768");
+  const mlKemSecretKey = newKey.getPrivateKey("pq:ml-kem-768");
   return {
-    recipient: { fingerprint, mlKemPublicKey: keys.publicKey },
-    identity: { fingerprint, mlKemSecretKey: keys.secretKey },
+    recipient: { fingerprint, mlKemPublicKey: mlKemPublicKey },
+    identity: { fingerprint, mlKemSecretKey: mlKemSecretKey },
   };
 }
 
@@ -65,12 +64,12 @@ describe("MajikEnvelope Class Unit Tests", () => {
 
   const DUMMY_PLAINTEXT = "Hello, post-quantum world! This message is secret.";
 
-  beforeAll(() => {
+  beforeAll(async () => {
     // Generate real ML-KEM keypairs for test actors
-    alice = createTestUser("alice");
-    bob = createTestUser("bob");
-    charlie = createTestUser("charlie");
-  });
+    alice = await createTestUser("alice");
+    bob = await createTestUser("bob");
+    charlie = await createTestUser("charlie");
+  }, 120_000);
 
   // ── 1. VALIDATION & ERROR HANDLING ──────────────────────────────────────────
   describe("Validation & Errors", () => {

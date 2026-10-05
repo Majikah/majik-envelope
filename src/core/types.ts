@@ -99,8 +99,6 @@ export interface MnemonicJSON {
   phrase?: string;
 }
 
-
-
 /**
  * Safe, serializable snapshot of a MajikKey — what `toJSON()` / `toString()` produce.
  *

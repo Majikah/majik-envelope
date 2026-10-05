@@ -1,25 +1,10 @@
-export const KEY_ALGO = { name: "ECDH", namedCurve: "X25519" } as const;
 
-export const MAJIK_SALT = "MajikMessageSalt";
-export const MAJIK_MNEMONIC_SALT = "MajikMessageMnemonicSalt";
-
-/**
- * KDF version identifiers.
- * Stored alongside every encrypted private key blob so the correct
- * derivation function is always used on decryption.
- */
-export const KDF_VERSION = {
-  PBKDF2: 1, // legacy — read-only support for existing accounts
-  ARGON2ID: 2, // current — all new accounts and re-encryptions
-} as const;
-
-export type KDF_VERSION = (typeof KDF_VERSION)[keyof typeof KDF_VERSION];
 
 /**
  * Argon2id parameters.
  *
  * PASSPHRASE (protecting the private key at rest):
- *   m=65536 (64 MB) 
+ *   m=65536 (64 MB)
  *   t=3  — 3 passes
  *   p=4  — 4 parallel lanes
  *
