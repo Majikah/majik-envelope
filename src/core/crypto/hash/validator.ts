@@ -82,6 +82,7 @@ export class HashValidator {
     try { return resolveHashAlgorithm(alg); }
     catch (error) { throw new TypeError(`Unsupported hash algorithm: ${String(alg)}`, { cause: error }); }
   }
+  /** Validate that digest is a byte array with the selected algorithm's exact length. */
   static validateBytes(digest: unknown, alg: unknown, field = "hash"): asserts digest is Uint8Array {
     const handler = this.getHandler(alg);
     if (!(digest instanceof Uint8Array)) throw new TypeError(`${field} must be a Uint8Array`);
@@ -89,10 +90,12 @@ export class HashValidator {
       throw new TypeError(`${field} for ${handler.id} must be exactly ${handler.digestLengthBytes} bytes; received ${digest.byteLength}`);
     }
   }
+  /** Parse a hexadecimal digest and validate its length against the selected algorithm. */
   static parseHex(value: unknown, alg: unknown, field = "hash"): ParsedHashDigest {
     const handler = this.getHandler(alg);
     return { alg: handler.id, bytes: bytesFromHex(value, handler.digestLengthBytes, field, false) };
   }
+  /** Parse a strict JSON digest object, rejecting unknown keys and encodings. */
   static parseJSON(input: unknown): ParsedHashDigest {
     if (!isRecord(input)) throw new TypeError("Hash JSON must be an object");
     assertExactKeys(input, ["alg", "hash", "scope"], "Hash JSON");
@@ -100,7 +103,9 @@ export class HashValidator {
     const handler = this.getHandler(input.alg);
     return { alg: handler.id, bytes: bytesFromHex(input.hash, handler.digestLengthBytes, "hash", true) };
   }
+  /** Assert that an unknown value is a valid supported JSON digest object. */
   static validateJSON(input: unknown): asserts input is HashDigestJSONInput { this.parseJSON(input); }
+  /** Parse an algorithm-tagged CBOR digest value containing native bytes. */
   static parseCBOR(input: unknown): ParsedHashDigest {
     if (!isRecord(input)) throw new TypeError("Hash CBOR value must be a map");
     assertExactKeys(input, ["alg", "hash", "scope"], "Hash CBOR");
@@ -108,23 +113,28 @@ export class HashValidator {
     this.validateBytes(input.hash, input.alg);
     return { alg: this.getHandler(input.alg).id, bytes: Uint8Array.from(input.hash as Uint8Array) };
   }
+  /** Parse a canonical Base64 digest and validate its algorithm-specific length. */
   static parseBase64(value: unknown, alg: unknown, field = "hash"): ParsedHashDigest {
     const handler = this.getHandler(alg);
     return { alg: handler.id, bytes: bytesFromBase64(value, handler.digestLengthBytes, field) };
   }
+  /** Validate a canonical Base64 digest and return its owned bytes. */
   static validateBase64(value: unknown, alg: unknown, field = "hash"): Uint8Array {
     return this.parseBase64(value, alg, field).bytes;
   }
+  /** Compare digest bytes to a strict JSON digest value. */
   static matchesBytes(digest: Uint8Array, expected: unknown): boolean {
     const parsed = this.parseJSON(expected);
     this.validateBytes(digest, parsed.alg);
     return equalBytes(digest, parsed.bytes);
   }
+  /** Compare digest bytes to a canonical Base64 value for the specified algorithm. */
   static matchesBase64(digest: Uint8Array, alg: unknown, expected: unknown, field = "hash"): boolean {
     const parsed = this.parseBase64(expected, alg, field);
     this.validateBytes(digest, parsed.alg, field);
     return equalBytes(digest, parsed.bytes);
   }
+  /** Hash the supplied text/bytes using the algorithm in expected and compare digests. */
   static verify(content: Uint8Array | string, expected: unknown): boolean {
     const parsed = this.parseJSON(expected);
     const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content;
