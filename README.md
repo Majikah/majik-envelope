@@ -12,6 +12,10 @@ MJKMSG V1 uses deterministic CBOR, ML-KEM-768, HKDF-SHA-256, AES-256-GCM, and SH
 
 Historical MJKMSG V3 envelopes remain readable and decryptable through a read-only compatibility adapter. V1 is the only new-format writer.
 
+[![Click here for the full API reference](https://img.shields.io/badge/Click_here_for_the_full_API_reference-EA7F05?style=for-the-badge)](./API_REFERENCE.md)
+
+---
+
 ## Documentation
 
 - [API Reference](./API_REFERENCE.md) — public classes, types, functions, cryptographic registries, compatibility parsing, and examples.
@@ -124,6 +128,8 @@ mjkmsg --help
 ~~~
 
 The CLI supports encrypt, decrypt, inspect, validate, convert, and algorithms commands. It uses bounded file reads, atomic output writes, explicit overwrite controls, and hidden/stdin/environment passphrase sources. See the [CLI Reference](./CLI_REFERENCE.md).
+
+[![Full CLI guide](https://img.shields.io/badge/Read_the_Full_CLI_Guide-EA7F05?style=for-the-badge)](./CLI_README.md)
 
 ## Security status
 
