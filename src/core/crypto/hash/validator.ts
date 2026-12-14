@@ -1,10 +1,12 @@
 import { resolveHashAlgorithm } from "./registry.js";
 import type { HashAlgorithmId } from "./registry.js";
 
+/** Untrusted JSON input parsed into a validated digest representation. */
 export interface HashDigestJSONInput {
   readonly alg: HashAlgorithmId;
   readonly hash: string;
 }
+/** Validated algorithm identifier and owned digest bytes. */
 export interface ParsedHashDigest {
   readonly alg: HashAlgorithmId;
   readonly bytes: Uint8Array;
@@ -73,7 +75,9 @@ function validateScope(record: Record<string, unknown>, field: string): void {
   }
 }
 
+/** Strict parser and validator for digest bytes and supported serializations. */
 export class HashValidator {
+  /** Resolve the algorithm and digest-length contract used by every parser. */
   static getHandler(alg: unknown) {
     try { return resolveHashAlgorithm(alg); }
     catch (error) { throw new TypeError(`Unsupported hash algorithm: ${String(alg)}`, { cause: error }); }
