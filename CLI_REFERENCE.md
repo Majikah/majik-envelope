@@ -37,6 +37,7 @@ There is no generic verify command. Structural validation is not cryptographic a
 ~~~bash
 mjkmsg encrypt ./message.txt \
   --recipient ./alice.mjkkey \
+  --kem pq:ml-kem-1024 \
   --utf8 \
   --content-type text/plain
 ~~~
@@ -46,6 +47,7 @@ mjkmsg encrypt ./message.txt \
 | Option | Meaning |
 |---|---|
 | --recipient <path> | Required and repeatable. Majik Key JSON or native .mjkkey recipient file. |
+| --kem <KeyId> | KEM profile used for every recipient: `pq:ml-kem-512`, `pq:ml-kem-768`, or `pq:ml-kem-1024`. Defaults to `pq:ml-kem-768`. |
 | --distribution <mode> | shared (default) or per-recipient. |
 | --sender-key <path> | Optional sender identity metadata. It does not add the sender as a recipient and is not a signature. |
 | --content-type <type> | Content type; defaults to application/octet-stream. |
@@ -60,7 +62,7 @@ Shared mode produces one envelope with the recipient list represented in the env
 
 The sender is not implicitly a recipient. Supply the sender's key as a recipient too when sender-side decryption is required.
 
-Recipient account files are used for public key material; encryption does not need to unlock the recipient accounts.
+Recipient account files are used for public key material; encryption does not need to unlock the recipient accounts. Each recipient account must contain the selected KEM keypair and its X25519 keypair. ML-KEM-768 and X25519 are part of Majik Key's core account keys; ML-KEM-512 and ML-KEM-1024 must be provisioned as optional account keys before selecting them. Missing keys are rejected rather than silently replaced by ML-KEM-768.
 
 ## 4. Decrypt
 
@@ -120,25 +122,31 @@ mjkmsg algorithms
 mjkmsg algorithms --json
 ~~~
 
-The result lists available KEM, AEAD, KDF, hash, and compression handlers, followed by the approved suite IDs, the default suite, distribution modes, and readable/writable protocol versions.
+The result lists available KEM, key-agreement, AEAD, KDF, hash, and compression handlers, followed by the approved suite IDs, the default suite, distribution modes, and readable/writable protocol versions.
 
 The fields have distinct meanings:
 
 | JSON field | Meaning |
 |---|---|
-| `kem`, `encryption`, `kdf`, `hashes`, `compression` | Primitive handlers compiled into this CLI build. |
+| `kem`, `keyAgreement`, `encryption`, `kdf`, `hashes`, `compression` | Primitive handlers compiled into this CLI build. |
 | `suites` | Complete cryptographic profiles approved for the V1 writer. |
 | `defaultSuite` | Suite selected by `mjkmsg encrypt` when writing V1. |
 | `writableProtocolVersions` | Protocol generations this build can create. |
 | `readableProtocolVersions` | Protocol generations this build can parse/read. |
 
-A registered primitive is not automatically authorized for the V1 writer. The immutable suite registry is authoritative. In the stock 1.0.0 build, the V1 suite is ML-KEM-768 + HKDF-SHA-256 + AES-256-GCM + SHA-256, with optional Zstandard compression. The `hashes` inventory also includes SHA-384, SHA-512, SHA3-256, and SHA3-512, but the CLI does not expose a switch to create an alternate hash suite.
+The stock 1.0.0 build contains three approved KEM profiles: ML-KEM-512 + X25519, ML-KEM-768 + X25519, and ML-KEM-1024 + X25519. All profiles use HKDF-SHA-256, AES-256-GCM, and SHA-256, with optional Zstandard compression. The `hashes` inventory also includes SHA-384, SHA-512, SHA3-256, and SHA3-512, but the CLI does not expose a switch to create an alternate hash suite.
 
-### Selecting another algorithm or KEM
+### Selecting another KEM
 
-The 1.0.0 CLI does **not** provide `--suite`, `--kem`, `--aead`, `--kdf`, or `--hash` options. Its encryption path uses the compiled `MJKMSG_V1_DEFAULT_SUITE`, and the CLI key adapter specifically reads `KeyId.ML_KEM_768` from Majik Key account files. A different `--recipient` file does not change the KEM or AEAD.
+Use `--kem` to select a supported profile:
 
-To use a different KEM or AEAD, a maintained build must include the corresponding handler in the package's primitive registries and define a new V1 suite. The application API can then select that suite with `suiteId` and `suites`; the stock CLI cannot. See [API Reference — Cryptographic primitives and registries](./API_REFERENCE.md#6-cryptographic-primitives-and-registries) for the complete extension workflow.
+~~~bash
+mjkmsg encrypt ./message.txt --recipient ./alice.mjkkey --kem pq:ml-kem-1024 --utf8
+~~~
+
+The accepted values are `pq:ml-kem-512`, `pq:ml-kem-768`, and `pq:ml-kem-1024`. When omitted, the CLI uses ML-KEM-768. Every recipient account must contain the selected KEM keypair and X25519. The CLI reads the selected suite from the envelope during decryption, so the decrypt command does not need a `--kem` option.
+
+X25519 is the fixed key-agreement component in all three built-in profiles. AES-256-GCM is also fixed; this release does not expose `--aead`, `--suite`, `--kdf`, or `--hash` overrides. A KEM identifier outside the three listed profiles is rejected. The API and CLI never guess, downgrade, or silently substitute another algorithm.
 
 The suite ID is part of each envelope. A reader must have the matching suite and primitive handlers available; an unknown suite must be rejected rather than guessed or silently substituted.
 
