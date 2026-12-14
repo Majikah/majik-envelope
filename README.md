@@ -19,6 +19,10 @@ Majik Envelope is designed for encrypted messages and bounded whole-message payl
 
 For file encryption—especially larger files or workflows that need bounded-memory streaming—use **[Majik File](https://github.com/Majikah/majik-file)** instead. Majik File creates MJKB V4 containers with chunked encrypted records and an authenticated final manifest, and provides streaming APIs for bounded-memory processing. It also reads existing MJKB V1–V3 files.
 
+![npm](https://img.shields.io/npm/v/@majikah/majik-file) ![npm downloads](https://img.shields.io/npm/dm/@majikah/majik-file) [![Socket Badge](https://badge.socket.dev/npm/package/@majikah/majik-file)](https://badge.socket.dev/npm/package/@majikah/majik-file) [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0) ![TypeScript](https://img.shields.io/badge/TypeScript-Ready-blue)
+
+[![IANA MJKB](https://img.shields.io/badge/IANA-vnd.majikah.bundle-green?style=for-the-badge)](https://www.iana.org/assignments/media-types/application/vnd.majikah.bundle)
+
 Install the library with:
 
 ~~~bash
