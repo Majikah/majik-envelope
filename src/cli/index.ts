@@ -171,10 +171,14 @@ function assertInput(input: string | undefined): string {
   return input;
 }
 
+/**
+ * Execute the mjkmsg command-line application.
+ * @param args - Arguments excluding the executable name; defaults to process.argv.
+ */
 export async function runCli(args: readonly string[] = process.argv.slice(2)): Promise<void> {
   const parsed = parseCommandLine(args);
   if (parsed.version) {
-    process.stdout.write("mjkmsg 0.3.0\n");
+    process.stdout.write("mjkmsg 1.0.0\n");
     return;
   }
   if (parsed.help || !parsed.command) {
@@ -208,6 +212,7 @@ export async function runCli(args: readonly string[] = process.argv.slice(2)): P
   printResult(result, Boolean(parsed.options.json));
 }
 
+/** Render a CLI failure to stderr and set the process exit code. */
 export function printFailure(error: unknown): void {
   const message = error instanceof Error ? error.message : "Unexpected CLI failure.";
   const code = error instanceof CliError ? error.exitCode : 1;
