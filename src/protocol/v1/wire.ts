@@ -26,17 +26,29 @@ import type {
   MJKMSGV1Recipient,
 } from "./types.js";
 
+/** Fixed text discriminator encoded as the V1 top-level map's magic field. */
 export const MJKMSG_MAGIC = "MJKMSG" as const;
+/** Protocol generation value assigned to MJKMSG V1. */
 export const MJKMSG_V1_PROTOCOL_VERSION = 1 as const;
+/** Logical envelope schema revision assigned to the MJKMSG V1 map. */
 export const MJKMSG_V1_SCHEMA_VERSION = 1 as const;
+/** Maximum number of recipient entries allowed in one V1 envelope. */
 export const MJKMSG_V1_MAX_RECIPIENTS = 128;
+/** Maximum encoded metadata budget excluding raw encrypted content bytes. */
 export const MJKMSG_V1_MAX_METADATA_BYTES = 1_048_576;
+/** Maximum plaintext byte length before optional compression. */
 export const MJKMSG_V1_MAX_PLAINTEXT_BYTES = 64 * 1_048_576;
+/** Maximum UTF-8 byte length for each identity string field. */
 export const MJKMSG_V1_MAX_IDENTITY_TEXT_BYTES = 256;
+/** Maximum UTF-8 byte length of the content-type field. */
 export const MJKMSG_V1_MAX_CONTENT_TYPE_BYTES = 255;
+/** Maximum UTF-8 byte length for suite and algorithm identifiers. */
 export const MJKMSG_V1_MAX_ALGORITHM_ID_BYTES = 128;
+/** Maximum aggregate CBOR container items accepted by the V1 wire parser. */
 export const MJKMSG_V1_MAX_CBOR_ITEMS = 4_096;
+/** Maximum content ciphertext length, including the initial-suite AEAD tag. */
 export const MJKMSG_V1_MAX_CIPHERTEXT_BYTES = MJKMSG_V1_MAX_PLAINTEXT_BYTES + 16;
+/** Maximum complete deterministic-CBOR envelope size in bytes. */
 export const MJKMSG_V1_MAX_ENVELOPE_BYTES =
   MJKMSG_V1_MAX_METADATA_BYTES + MJKMSG_V1_MAX_CIPHERTEXT_BYTES;
 
@@ -57,7 +69,9 @@ const CONTENT_KEYS = [0, 1, 2] as const;
 const COMPRESSION_KEYS = [0, 1] as const;
 const ENCRYPTED_PAYLOAD_KEYS = [0, 1] as const;
 
+/** Validation/encoding context for selecting the immutable protocol suite registry. */
 export interface MJKMSGV1WireOptions {
+  /** Suite registry used to resolve and validate the envelope's suite identifier. */
   readonly suites?: CryptoSuiteRegistry;
 }
 
@@ -425,6 +439,7 @@ function cborMap(
   return new Map<number, DeterministicCborValue>(entries);
 }
 
+/** Convert a normalized identity to its closed integer-keyed CBOR map. */
 export function toMJKMSGV1IdentityCBORValue(
   identity: MJKMSGV1Identity | null,
 ): DeterministicCborValue {
@@ -435,6 +450,7 @@ export function toMJKMSGV1IdentityCBORValue(
   ]);
 }
 
+/** Convert a validated recipient and wrapper into its closed CBOR map. */
 export function toMJKMSGV1RecipientCBORValue(
   recipient: MJKMSGV1Recipient,
 ): DeterministicCborValue {
@@ -452,6 +468,7 @@ export function toMJKMSGV1RecipientCBORValue(
   ]);
 }
 
+/** Convert the authenticated content descriptor into its V1 CBOR map. */
 export function toMJKMSGV1ContentCBORValue(
   content: MJKMSGV1ContentDescriptor,
 ): DeterministicCborValue {
