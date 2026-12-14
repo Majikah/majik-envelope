@@ -21,6 +21,15 @@ import type {
   SinglePayload,
 } from "./types.js";
 import { MajikEnvelopeError } from "../../../core/error.js";
+import { secureFill } from "../../../core/crypto/zeroize.js";
+import {
+  LEGACY_V3_AES_KEY_BYTES,
+  LEGACY_V3_MAX_CIPHERTEXT_BYTES,
+  normalizeLegacyV3Fingerprint,
+  snapshotLegacyV3Array,
+  normalizeLegacyV3Payload,
+  snapshotLegacyV3Record,
+} from "./validation.js";
 import { ContactKeyId, MajikContact } from "@majikah/majik-contact";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -31,7 +40,8 @@ const VERSION = 3;
 const FINGERPRINT_LEN = 32; // SHA-256 = 32 bytes
 const ML_KEM_PK_LEN = 1184; // ML-KEM-768 public key
 const ML_KEM_SK_LEN = 2400; // ML-KEM-768 secret key
-const AES_KEY_LEN = 32;
+const AES_KEY_LEN = LEGACY_V3_AES_KEY_BYTES;
+const AES_GCM_TAG_LEN = 16;
 
 // ─── Public Interfaces ────────────────────────────────────────────────────────
 
@@ -118,98 +128,149 @@ export class MajikEnvelope {
    * @internal Historical V3 writer; never use for new application messages.
    */
   static async encrypt(options: EncryptOptions): Promise<MajikEnvelope> {
-    const {
-      plaintext,
-      recipients,
-      senderFingerprint,
-      compress = true,
-    } = options;
-
-    // ── Validation ───────────────────────────────────────────────────────
-    if (!plaintext?.trim()) {
+    const input = snapshotLegacyV3Record(
+      options,
+      "Legacy V3 encryption options",
+      ["plaintext", "recipients"],
+      ["senderFingerprint", "compress"],
+    );
+    if (typeof input.plaintext !== "string" || input.plaintext.trim().length === 0) {
       throw new MajikEnvelopeError("Plaintext cannot be empty");
     }
-    if (!recipients?.length) {
-      throw new MajikEnvelopeError("At least one recipient is required");
-    }
-    if (recipients.length > 1 && !senderFingerprint) {
-      throw new MajikEnvelopeError(
-        "senderFingerprint is required for group messages",
-      );
-    }
-    for (const r of recipients) {
-      if (r.mlKemPublicKey.length !== ML_KEM_PK_LEN) {
-        throw new MajikEnvelopeError(
-          `Recipient "${r.fingerprint}": mlKemPublicKey must be ${ML_KEM_PK_LEN} bytes (got ${r.mlKemPublicKey.length})`,
-        );
+    const plaintext = input.plaintext;
+    for (let index = 0; index < plaintext.length; index += 1) {
+      const unit = plaintext.charCodeAt(index);
+      if (unit >= 0xd800 && unit <= 0xdbff) {
+        const next = plaintext.charCodeAt(index + 1);
+        if (!(next >= 0xdc00 && next <= 0xdfff)) {
+          throw new MajikEnvelopeError("Plaintext contains an unpaired high surrogate");
+        }
+        index += 1;
+      } else if (unit >= 0xdc00 && unit <= 0xdfff) {
+        throw new MajikEnvelopeError("Plaintext contains an unpaired low surrogate");
       }
     }
-
+    const plaintextBytes = new TextEncoder().encode(plaintext);
     try {
-      // ── Compress ─────────────────────────────────────────────────────
-      const message = compress
-        ? ((await MajikCompressor.compress("plaintext", plaintext)) as string)
-        : plaintext;
+      if (plaintextBytes.byteLength > 64 * 1024 * 1024) {
+        throw new MajikEnvelopeError("Legacy V3 plaintext exceeds the 64 MiB limit");
+      }
+    } finally {
+      secureFill(plaintextBytes);
+    }
 
-      const encoded = new TextEncoder().encode(message);
-
-      let payload: EnvelopePayload;
-      let envelopeFingerprint: string;
-
-      if (recipients.length === 1) {
-        // ── Single ─────────────────────────────────────────────────────
-        const r = recipients[0];
-        const { sharedSecret, cipherText: mlKemCT } = mlKemEncapsulate(
-          r.mlKemPublicKey,
+    const rawRecipients = snapshotLegacyV3Array(input.recipients, "Legacy V3 recipients");
+    const recipients: MajikRecipient[] = [];
+    const seen = new Set<string>();
+    try {
+      for (let index = 0; index < rawRecipients.length; index += 1) {
+        const recipient = snapshotLegacyV3Record(
+          rawRecipients[index],
+          "Legacy V3 recipients[" + index + "]",
+          ["fingerprint", "mlKemPublicKey"],
         );
-
-        const iv = generateRandomBytes(IV_LENGTH);
-        const ciphertext = aesGcmEncrypt(sharedSecret, iv, encoded);
-
-        payload = {
-          iv: arrayToBase64(iv),
-          ciphertext: arrayToBase64(ciphertext),
-          mlKemCipherText: arrayToBase64(mlKemCT),
-        } satisfies SinglePayload;
-
-        envelopeFingerprint = r.fingerprint;
-      } else {
-        // ── Group ────────────────────────────────────────────────────
-        const aesKey = generateRandomBytes(AES_KEY_LEN);
-        const iv = generateRandomBytes(IV_LENGTH);
-        const ciphertext = aesGcmEncrypt(aesKey, iv, encoded);
-
-        const keys: GroupKey[] = recipients.map((r) => {
-          const { sharedSecret, cipherText: mlKemCT } = mlKemEncapsulate(
-            r.mlKemPublicKey,
-          );
-
-          // One-time-pad: safe because sharedSecret is 32 uniformly random bytes
-          const encryptedAesKey = new Uint8Array(AES_KEY_LEN);
-          for (let i = 0; i < AES_KEY_LEN; i++) {
-            encryptedAesKey[i] = aesKey[i] ^ sharedSecret[i];
-          }
-
-          return {
-            fingerprint: r.fingerprint,
-            mlKemCipherText: arrayToBase64(mlKemCT),
-            encryptedAesKey: arrayToBase64(encryptedAesKey),
-          };
-        });
-
-        payload = {
-          iv: arrayToBase64(iv),
-          ciphertext: arrayToBase64(ciphertext),
-          keys,
-        } satisfies GroupPayload;
-
-        envelopeFingerprint = senderFingerprint!;
+        const fingerprint = normalizeLegacyV3Fingerprint(
+          recipient.fingerprint,
+          "Legacy V3 recipient fingerprint",
+        );
+        if (seen.has(fingerprint)) {
+          throw new MajikEnvelopeError("Legacy V3 recipients contain duplicate fingerprints");
+        }
+        seen.add(fingerprint);
+        const publicKey = recipient.mlKemPublicKey;
+        if (
+          !(publicKey instanceof Uint8Array) ||
+          !(publicKey.buffer instanceof ArrayBuffer) ||
+          publicKey.byteLength !== ML_KEM_PK_LEN
+        ) {
+          throw new MajikEnvelopeError("mlKemPublicKey must be " + ML_KEM_PK_LEN + " bytes");
+        }
+        const copiedPublicKey = new Uint8Array(ML_KEM_PK_LEN);
+        copiedPublicKey.set(publicKey);
+        recipients.push({ fingerprint, mlKemPublicKey: copiedPublicKey });
       }
 
-      return new MajikEnvelope(envelopeFingerprint, payload);
-    } catch (err) {
-      if (err instanceof MajikEnvelopeError) throw err;
-      throw new MajikEnvelopeError("Encryption failed", err);
+      const senderFingerprint = input.senderFingerprint === undefined
+        ? undefined
+        : normalizeLegacyV3Fingerprint(input.senderFingerprint, "Legacy V3 sender fingerprint");
+      if (recipients.length > 1 && !senderFingerprint) {
+        throw new MajikEnvelopeError("senderFingerprint is required for group messages");
+      }
+      const compress = input.compress === undefined ? true : input.compress;
+      if (typeof compress !== "boolean") {
+        throw new MajikEnvelopeError("compress must be a boolean");
+      }
+
+      const message = compress
+        ? await MajikCompressor.compress("plaintext", plaintext)
+        : plaintext;
+      const encoded = new TextEncoder().encode(message);
+      try {
+        if (encoded.byteLength > LEGACY_V3_MAX_CIPHERTEXT_BYTES - AES_GCM_TAG_LEN) {
+          throw new MajikEnvelopeError("Legacy V3 encrypted content exceeds the compatibility size limit");
+        }
+
+        let payload: EnvelopePayload;
+        let envelopeFingerprint: string;
+        if (recipients.length === 1) {
+          const recipient = recipients[0]!;
+          const { sharedSecret, cipherText } = mlKemEncapsulate(recipient.mlKemPublicKey);
+          try {
+            const iv = generateRandomBytes(IV_LENGTH);
+            const ciphertext = aesGcmEncrypt(sharedSecret, iv, encoded);
+            payload = {
+              iv: arrayToBase64(iv),
+              ciphertext: arrayToBase64(ciphertext),
+              mlKemCipherText: arrayToBase64(cipherText),
+            } satisfies SinglePayload;
+            envelopeFingerprint = recipient.fingerprint;
+          } finally {
+            secureFill(sharedSecret);
+          }
+        } else {
+          const aesKey = generateRandomBytes(AES_KEY_LEN);
+          try {
+            const iv = generateRandomBytes(IV_LENGTH);
+            const ciphertext = aesGcmEncrypt(aesKey, iv, encoded);
+            const keys: GroupKey[] = [];
+            for (const recipient of recipients) {
+              const { sharedSecret, cipherText } = mlKemEncapsulate(recipient.mlKemPublicKey);
+              const encryptedAesKey = new Uint8Array(AES_KEY_LEN);
+              try {
+                for (let index = 0; index < AES_KEY_LEN; index += 1) {
+                  encryptedAesKey[index] = aesKey[index]! ^ sharedSecret[index]!;
+                }
+                keys.push({
+                  fingerprint: recipient.fingerprint,
+                  mlKemCipherText: arrayToBase64(cipherText),
+                  encryptedAesKey: arrayToBase64(encryptedAesKey),
+                });
+              } finally {
+                secureFill(sharedSecret);
+                secureFill(encryptedAesKey);
+              }
+            }
+            payload = {
+              iv: arrayToBase64(iv),
+              ciphertext: arrayToBase64(ciphertext),
+              keys,
+            } satisfies GroupPayload;
+            envelopeFingerprint = senderFingerprint!;
+          } finally {
+            secureFill(aesKey);
+          }
+        }
+
+        const normalizedPayload = normalizeLegacyV3Payload(payload);
+        return new MajikEnvelope(envelopeFingerprint, normalizedPayload);
+      } finally {
+        secureFill(encoded);
+      }
+    } catch (error) {
+      if (error instanceof MajikEnvelopeError) throw error;
+      throw new MajikEnvelopeError("Encryption failed", error);
+    } finally {
+      for (const recipient of recipients) secureFill(recipient.mlKemPublicKey);
     }
   }
 
@@ -232,76 +293,82 @@ export class MajikEnvelope {
    * @internal Used only by the public read-only V3 adapter.
    */
   async decrypt(identity: MajikIdentity): Promise<string> {
-    if (identity.mlKemSecretKey.length !== ML_KEM_SK_LEN) {
-      throw new MajikEnvelopeError(
-        `mlKemSecretKey must be ${ML_KEM_SK_LEN} bytes (got ${identity.mlKemSecretKey.length})`,
-      );
+    const identityInput = snapshotLegacyV3Record(
+      identity,
+      "Legacy V3 decryption identity",
+      ["fingerprint", "mlKemSecretKey"],
+    );
+    const fingerprint = normalizeLegacyV3Fingerprint(
+      identityInput.fingerprint,
+      "Legacy V3 decryption identity fingerprint",
+    );
+    const suppliedSecret = identityInput.mlKemSecretKey;
+    if (
+      !(suppliedSecret instanceof Uint8Array) ||
+      !(suppliedSecret.buffer instanceof ArrayBuffer) ||
+      suppliedSecret.byteLength !== ML_KEM_SK_LEN
+    ) {
+      throw new MajikEnvelopeError("Legacy V3 ML-KEM secret key must be exactly " + ML_KEM_SK_LEN + " bytes");
     }
+    const mlKemSecretKey = new Uint8Array(ML_KEM_SK_LEN);
+    mlKemSecretKey.set(suppliedSecret);
 
+    let sharedSecret: Uint8Array | undefined;
+    let encryptedAesKey: Uint8Array | undefined;
+    let aesKey: Uint8Array | undefined;
+    let plain: Uint8Array | null = null;
     try {
-      let plain: Uint8Array | null;
+      if (this.isSingle && fingerprint !== this._fingerprint) {
+        throw new MajikEnvelopeError("MJKMSG V3 decryption failed");
+      }
 
       if (this.isSingle) {
-        // ── Single ─────────────────────────────────────────────────────
-        const p = this._payload as SinglePayload;
-        const mlKemCT = new Uint8Array(base64ToArrayBuffer(p.mlKemCipherText));
-        const sharedSecret = mlKemDecapsulate(mlKemCT, identity.mlKemSecretKey);
-        const iv = new Uint8Array(base64ToArrayBuffer(p.iv));
-        const ciphertext = new Uint8Array(base64ToArrayBuffer(p.ciphertext));
+        const payload = this._payload as SinglePayload;
+        const mlKemCT = new Uint8Array(base64ToArrayBuffer(payload.mlKemCipherText));
+        sharedSecret = mlKemDecapsulate(mlKemCT, mlKemSecretKey);
+        const iv = new Uint8Array(base64ToArrayBuffer(payload.iv));
+        const ciphertext = new Uint8Array(base64ToArrayBuffer(payload.ciphertext));
         plain = aesGcmDecrypt(sharedSecret, iv, ciphertext);
       } else {
-        // ── Group ────────────────────────────────────────────────────
-        const p = this._payload as GroupPayload;
-        const entry = p.keys.find(
-          (k) => k.fingerprint === identity.fingerprint,
-        );
-
+        const payload = this._payload as GroupPayload;
+        const entry = payload.keys.find((item) => item.fingerprint === fingerprint);
         if (!entry) {
-          throw new MajikEnvelopeError(
-            `No key entry found for fingerprint "${identity.fingerprint}"`,
-          );
+          throw new MajikEnvelopeError(`No key entry found for fingerprint "${fingerprint}"`);
         }
 
-        const mlKemCT = new Uint8Array(
-          base64ToArrayBuffer(entry.mlKemCipherText),
-        );
-        const sharedSecret = mlKemDecapsulate(mlKemCT, identity.mlKemSecretKey);
-        const encAesKey = new Uint8Array(
-          base64ToArrayBuffer(entry.encryptedAesKey),
-        );
-
-        // Recover group AES key: aesKey = encryptedAesKey XOR sharedSecret
-        const aesKey = new Uint8Array(AES_KEY_LEN);
-        for (let i = 0; i < AES_KEY_LEN; i++) {
-          aesKey[i] = encAesKey[i] ^ sharedSecret[i];
+        const mlKemCT = new Uint8Array(base64ToArrayBuffer(entry.mlKemCipherText));
+        sharedSecret = mlKemDecapsulate(mlKemCT, mlKemSecretKey);
+        encryptedAesKey = new Uint8Array(base64ToArrayBuffer(entry.encryptedAesKey));
+        aesKey = new Uint8Array(AES_KEY_LEN);
+        for (let index = 0; index < AES_KEY_LEN; index += 1) {
+          aesKey[index] = encryptedAesKey[index]! ^ sharedSecret[index]!;
         }
 
-        const iv = new Uint8Array(base64ToArrayBuffer(p.iv));
-        const ciphertext = new Uint8Array(base64ToArrayBuffer(p.ciphertext));
+        const iv = new Uint8Array(base64ToArrayBuffer(payload.iv));
+        const ciphertext = new Uint8Array(base64ToArrayBuffer(payload.ciphertext));
         plain = aesGcmDecrypt(aesKey, iv, ciphertext);
       }
 
       if (!plain) {
-        throw new MajikEnvelopeError(
-          "Decryption failed — wrong key or corrupted envelope",
-        );
+        throw new MajikEnvelopeError("Decryption failed — wrong key or corrupted envelope");
       }
 
-      let result = new TextDecoder().decode(plain);
-
-      // Decompress transparently
+      let result = new TextDecoder("utf-8", { fatal: true }).decode(plain);
       if (result.startsWith("mjkcmp:")) {
-        result = (await MajikCompressor.decompress(
-          "plaintext",
-          result,
-        )) as string;
+        result = (await MajikCompressor.decompress("plaintext", result)) as string;
       }
 
       this._plaintext = result;
       return result;
-    } catch (err) {
-      if (err instanceof MajikEnvelopeError) throw err;
-      throw new MajikEnvelopeError("Decryption failed", err);
+    } catch (error) {
+      if (error instanceof MajikEnvelopeError) throw error;
+      throw new MajikEnvelopeError("Decryption failed", error);
+    } finally {
+      secureFill(mlKemSecretKey);
+      secureFill(sharedSecret);
+      secureFill(encryptedAesKey);
+      secureFill(aesKey);
+      secureFill(plain);
     }
   }
 
@@ -440,73 +507,52 @@ export class MajikEnvelope {
       ),
     );
 
+    if (view.byteLength > 128 * 1024 * 1024) {
+      throw new MajikEnvelopeError("Legacy V3 binary envelope exceeds the 128 MiB input limit");
+    }
     let payload: EnvelopePayload;
     try {
       payload = JSON.parse(
-        new TextDecoder().decode(view.slice(1 + FINGERPRINT_LEN)),
+        new TextDecoder("utf-8", { fatal: true }).decode(view.slice(1 + FINGERPRINT_LEN)),
       );
     } catch {
       throw new MajikEnvelopeError("Failed to parse envelope payload JSON");
     }
 
-    MajikEnvelope._assertPayload(payload);
-    return new MajikEnvelope(fingerprint, payload);
+    const normalizedPayload = normalizeLegacyV3Payload(payload);
+    return new MajikEnvelope(fingerprint, normalizedPayload);
   }
 
   /** Restore a historical V3 JSON cache payload after validating its encrypted payload. */
   static fromJSON(json: MajikEnvelopeJSON): MajikEnvelope {
-    if (json.version !== VERSION) {
-      throw new MajikEnvelopeError(
-        `Cannot load v${json.version} envelope — only v3 (ML-KEM) is supported`,
-      );
+    const record = snapshotLegacyV3Record(
+      json,
+      "Legacy V3 JSON envelope",
+      ["version", "fingerprint", "payload"],
+      ["plaintext"],
+    );
+    if (record.version !== VERSION) {
+      throw new MajikEnvelopeError("Only historical V3 JSON envelopes are supported");
     }
-    MajikEnvelope._assertPayload(json.payload);
-    return new MajikEnvelope(json.fingerprint, json.payload, json.plaintext);
+    if (record.plaintext !== undefined) {
+      if (
+        typeof record.plaintext !== "string" ||
+        record.plaintext.length > 64 * 1024 * 1024 ||
+        new TextEncoder().encode(record.plaintext).byteLength > 64 * 1024 * 1024
+      ) {
+        throw new MajikEnvelopeError("Legacy V3 plaintext cache exceeds its 64 MiB limit");
+      }
+    }
+    const fingerprint = normalizeLegacyV3Fingerprint(
+      record.fingerprint,
+      "Legacy V3 envelope fingerprint",
+    );
+    const payload = normalizeLegacyV3Payload(record.payload);
+    // The optional historical plaintext cache is deliberately not restored.
+    return new MajikEnvelope(fingerprint, payload);
   }
 
   // ── PRIVATE: Payload validation ───────────────────────────────────────────
 
-  /** @internal Reject malformed legacy V3 single-recipient or group payload structures. */
-  private static _assertPayload(p: unknown): asserts p is EnvelopePayload {
-    if (typeof p !== "object" || !p) {
-      throw new MajikEnvelopeError("Payload must be an object");
-    }
 
-    const payload = p as Record<string, unknown>;
-
-    if (
-      typeof payload.iv !== "string" ||
-      typeof payload.ciphertext !== "string"
-    ) {
-      throw new MajikEnvelopeError(
-        "Payload missing required fields: iv, ciphertext",
-      );
-    }
-
-    if ("keys" in payload) {
-      // Group
-      if (!Array.isArray(payload.keys) || payload.keys.length === 0) {
-        throw new MajikEnvelopeError(
-          "Group payload has empty or invalid keys array",
-        );
-      }
-      for (const k of payload.keys as unknown[]) {
-        const entry = k as Record<string, unknown>;
-        if (
-          typeof entry.fingerprint !== "string" ||
-          typeof entry.mlKemCipherText !== "string" ||
-          typeof entry.encryptedAesKey !== "string"
-        ) {
-          throw new MajikEnvelopeError(
-            "Group key entry missing required fields: fingerprint, mlKemCipherText, encryptedAesKey",
-          );
-        }
-      }
-    } else {
-      // Single
-      if (typeof payload.mlKemCipherText !== "string") {
-        throw new MajikEnvelopeError("Single payload missing mlKemCipherText");
-      }
-    }
-  }
 }

@@ -123,3 +123,8 @@ Automated tests, CodeQL, dependency scanning, type checking, and package dry-run
 Do not describe Majik Envelope as unbreakable, quantum-proof, forward-secret, sender-authenticated, replay-proof, anonymous, or recipient-private. Prefer precise claims: MJKMSG V1 uses ML-KEM-768 key establishment and AES-256-GCM authenticated encryption under a frozen suite, with strict parsing and bounded resource limits.
 
 The overall security depends on cryptographic algorithms, implementation correctness, identity binding, key lifecycle, application policy, and endpoint security.
+
+
+## Final compatibility-reader hardening controls
+
+The historical V3 reader now enforces canonical Base64 and exact primitive lengths for fingerprints, ML-KEM ciphertexts, AES-GCM nonces, wrapped keys, and authentication-tagged ciphertext. V3 group recipient collections are dense, bounded, and duplicate-free. JSON inputs must use plain objects with own enumerable data properties; getters, custom prototypes, sparse arrays, and undeclared payload fields are rejected. The optional historical plaintext cache is ignored. Legacy Zstandard and GZIP decompression are streamed and stop as soon as output would exceed 64 MiB. Legacy JSON compression accepts only plain data objects/arrays, rejects getters, cycles, custom prototypes, sparse arrays, and unsupported JSON values, and enforces a 32-level nesting ceiling, 100,000-node budget, 9 MiB aggregate source-text budget, and 64 MiB serialized output ceiling. Caller-owned plaintext, key, and compression buffers are snapshotted before asynchronous cryptographic work where required.

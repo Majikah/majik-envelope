@@ -99,6 +99,16 @@ function assertExactObjectKeys(
   ) {
     fail(label + " must contain exactly these fields: " + expected.join(", "));
   }
+
+  // Never read a schema property through ordinary property access until its
+  // own descriptor has been proven to be a plain data property. This prevents
+  // attacker-controlled getters from running during validation.
+  for (const key of expected) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor || !descriptor.enumerable || !Object.prototype.hasOwnProperty.call(descriptor, "value")) {
+      fail(label + "." + key + " must be an enumerable own data property");
+    }
+  }
 }
 
 function assertWellFormedText(value: string, label: string): void {
@@ -137,7 +147,14 @@ function expectText(
 
 function expectBytes(value: unknown, label: string): Uint8Array {
   if (!(value instanceof Uint8Array)) fail(label + " must be a Uint8Array");
-  return Uint8Array.from(value);
+  if (!(value.buffer instanceof ArrayBuffer)) {
+    fail(label + " must not be backed by shared memory");
+  }
+  const copy = new Uint8Array(value.byteLength);
+  for (let index = 0; index < value.byteLength; index += 1) {
+    copy[index] = value[index]!;
+  }
+  return copy;
 }
 
 function expectExactBytes(value: unknown, length: number, label: string): Uint8Array {
@@ -187,7 +204,25 @@ function mapValue(map: NumericMap, key: number): DeterministicCborValue {
 
 function expectArray(value: unknown, label: string): readonly unknown[] {
   if (!Array.isArray(value)) fail(label + " must be an array");
-  return value;
+  const length = value.length;
+  if (!Number.isSafeInteger(length) || length < 0 || length > MJKMSG_V1_MAX_RECIPIENTS) {
+    fail(label + " exceeds the V1 collection limit");
+  }
+
+  const keys = Reflect.ownKeys(value);
+  if (keys.length !== length + 1 || !keys.includes("length")) {
+    fail(label + " must be a dense array without custom properties");
+  }
+
+  const snapshot: unknown[] = new Array(length);
+  for (let index = 0; index < length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+    if (!descriptor || !descriptor.enumerable || !Object.prototype.hasOwnProperty.call(descriptor, "value")) {
+      fail(label + " must not contain sparse or accessor-backed entries");
+    }
+    snapshot[index] = descriptor.value;
+  }
+  return snapshot;
 }
 
 function compareUtf8(left: string, right: string): number {

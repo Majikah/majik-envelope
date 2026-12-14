@@ -65,7 +65,6 @@
     "release:check": "npm run typecheck && npm test && npm run build && npm pack --dry-run"
   },
   "dependencies": {
-    "@bokuweb/zstd-wasm": "^0.0.28",
     "@majikah/majik-contact": "^1.0.0",
     "@majikah/majik-key": "^1.4.0",
     "@noble/hashes": "^2.5.0",
