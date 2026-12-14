@@ -53,11 +53,11 @@ All encryption methods accept the MJKMSGV1EncryptOptions contract described belo
 
 **envelope.decrypt(recipient)**
 
-Authenticates and decrypts the content for the matching recipient, returning a Uint8Array. The caller owns the returned plaintext buffer and should clear it after use when practical.
+Authenticates and decrypts the content for the matching recipient using the envelope-selected ML-KEM private key and matching X25519 keypair. It returns a Uint8Array. The caller owns the returned plaintext buffer and should clear it after use when practical.
 
 **envelope.decryptText(recipient)**
 
-Performs authenticated decryption and strict UTF-8 decoding. It rejects envelopes whose authenticated content descriptor does not declare UTF-8. Use decrypt() for arbitrary binary content.
+Performs authenticated hybrid-key decryption and strict UTF-8 decoding. It rejects envelopes whose authenticated content descriptor does not declare UTF-8. Use decrypt() for arbitrary binary content.
 
 A successful decrypt operation establishes AEAD authentication of the selected recipient wrapper and content. Parsing or inspection alone does not.
 
@@ -80,6 +80,8 @@ The scanner string is a transport wrapper around the same native bytes; it is no
 | protocolVersion | Protocol version 1. |
 | schemaVersion | Logical schema version 1. |
 | suiteId | Registered V1 cryptographic suite identifier. |
+| kemKeyId | KEM identifier selected by the suite. |
+| keyAgreementKeyId | Key-agreement identifier selected by the suite (currently `classic:x25519`). |
 | distributionMode | shared or per-recipient. |
 | recipientCount | Number of recipient records in this envelope. |
 | envelopeId | Defensive copy of the 16-byte envelope identifier. |
@@ -253,6 +255,8 @@ The root API re-exports the built-in handler contracts and immutable registries.
 | Hash | MajikHash, MajikHashWriter, MajikHashHandler, HashHandler, IncrementalHasher, HashValidator, HashHandlerRegistry, HASH_HANDLER_REGISTRY, HASH_ALGORITHM_ID. |
 | Compression | CompressionCodec, CompressionDecompressionOptions, CompressionCodecRegistry, ZSTD_CODEC, COMPRESSION_CODEC_REGISTRY. |
 | Suites | CryptoSuiteId, CryptoSuiteV1, CryptoSuiteRegistry, MJKMSG_V1_ML_KEM_512_SUITE, MJKMSG_V1_DEFAULT_SUITE, MJKMSG_V1_ML_KEM_1024_SUITE, MJKMSG_V1_CRYPTO_SUITE_REGISTRY, getMJKMSGV1SuiteForKem(). |
+
+`CryptoSuiteV1` binds `kemKeyId`, `keyAgreementKeyId`, `kdf`, `encryption`, `hash`, and `compressionAlgorithms` into one immutable protocol profile. The stock V1 registry contains the three built-in ML-KEM/X25519 profiles; AES-256-GCM and X25519 are fixed in this release.
 | Transcripts | V1 KEM fingerprint, recipient wrap-key info, recipient wrapper AAD, and content AAD encoders. |
 
 Registries are immutable. The built-in V1 suite authorizes only its declared combination; the presence of a primitive in a registry does not authorize arbitrary algorithm negotiation or substitution.
