@@ -1,6 +1,6 @@
 # MJKMSG V1 — Deterministic CBOR Wire Specification
 
-**Status:** Frozen for V1 implementation  
+**Status:** Frozen and implementation-aligned for V1  
 **Encoding:** Restricted deterministic CBOR (RFC 8949 core deterministic profile)  
 **Protocol version:** 1  
 **Schema version:** 1  
