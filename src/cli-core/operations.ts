@@ -33,25 +33,41 @@ const utf8 = new TextEncoder();
 
 /** Normalized command options shared by the CLI parser and operation layer. */
 export interface CommandOptions {
+  /** Repeatable recipient account file paths for encrypt. */
   readonly recipients?: readonly string[];
+  /** Encryption distribution strategy; defaults to shared. */
   readonly distribution?: "shared" | "per-recipient";
+  /** Output file path or per-recipient output directory. */
   readonly output?: string;
+  /** Recipient account path required by decrypt. */
   readonly key?: string;
+  /** Optional sender identity metadata account path; not a signature or recipient. */
   readonly senderKey?: string;
+  /** Caller-declared media type for plaintext content. */
   readonly contentType?: string;
+  /** Validate plaintext as UTF-8 and declare utf-8 content encoding. */
   readonly utf8?: boolean;
+  /** Opt in to Zstandard when it reduces the output size. */
   readonly compress?: boolean;
+  /** Permit replacement of an existing output file. */
   readonly overwrite?: boolean;
+  /** Read the account passphrase from the first line of standard input. */
   readonly passphraseStdin?: boolean;
+  /** Target representation for the convert command. */
   readonly to?: "scanner" | "mjkmsg";
+  /** Stricter plaintext size bound; cannot exceed the hard CLI maximum. */
   readonly maxBytes?: number;
+  /** Emit a structured JSON result instead of human-readable text. */
   readonly json?: boolean;
 }
 
 /** Machine-readable result shape returned by a successful CLI operation. */
 export interface CliResult {
+  /** True only for a successful operation result. */
   readonly ok: true;
+  /** Command that produced this result. */
   readonly command: string;
+  /** Human-readable summary; scanner conversion may place the scanner value here. */
   readonly message: string;
   readonly [key: string]: unknown;
 }
