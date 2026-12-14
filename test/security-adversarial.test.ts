@@ -436,7 +436,7 @@ describe("strict identifier and legacy cache budgets", () => {
         identityFingerprint: "bounded-suite-test",
         identityPublicKey: "muid:bounded-suite-test",
         kemPublicKey: new Uint8Array(1184),
-        keyAgreementPublicKey: publicRecipient.keyAgreementPublicKey,
+        keyAgreementPublicKey: new Uint8Array(32),
       }],
       plaintext: encoder.encode("bounded"),
       suiteId: "s".repeat(129),
