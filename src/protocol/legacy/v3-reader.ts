@@ -1,6 +1,10 @@
 import { MajikEnvelopeError } from "../../core/error.js";
 import { MajikEnvelope as LegacyV3Envelope } from "./v3/majik-envelope.js";
 import type { MajikIdentity } from "./v3/majik-envelope.js";
+import type { MajikEnvelopeJSON } from "./v3/types.js";
+
+/** Historical V3 JSON cache shape. Its optional plaintext field is ignored. */
+export type MajikEnvelopeV3JSON = MajikEnvelopeJSON;
 import { MJKMSG_SCANNER_PREFIX } from "../../majik-envelope.js";
 
 const MAX_LEGACY_V3_BYTES = 128 * 1024 * 1024;
@@ -118,6 +122,49 @@ export class MajikEnvelopeV3 {
       if (error instanceof MajikEnvelopeError) throw error;
       throw new MajikEnvelopeError("Unable to parse legacy MJKMSG V3 envelope", error);
     }
+  }
+
+  /**
+   * Restore the historical V3 JSON cache representation.
+   *
+   * The old optional plaintext field is deliberately not passed to the legacy
+   * adapter. A restored instance must decrypt the authenticated historical
+   * ciphertext again; cached plaintext is never trusted or retained.
+   */
+  static fromJSON(input: MajikEnvelopeV3JSON): MajikEnvelopeV3 {
+    if (!input || typeof input !== "object" || Array.isArray(input)) {
+      throw new MajikEnvelopeError("Legacy MJKMSG V3 JSON input must be an object");
+    }
+    if (input.version !== 3) {
+      throw new MajikEnvelopeError("Legacy MJKMSG V3 JSON input must have version 3");
+    }
+    if (typeof input.fingerprint !== "string" ||
+        !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(input.fingerprint)) {
+      throw new MajikEnvelopeError("Legacy MJKMSG V3 JSON fingerprint is not canonical Base64");
+    }
+    let fingerprintBytes: string;
+    try {
+      fingerprintBytes = atob(input.fingerprint);
+    } catch (error) {
+      throw new MajikEnvelopeError("Legacy MJKMSG V3 JSON fingerprint failed Base64 decoding", error);
+    }
+    if (fingerprintBytes.length !== 32 || btoa(fingerprintBytes) !== input.fingerprint) {
+      throw new MajikEnvelopeError("Legacy MJKMSG V3 JSON fingerprint must encode exactly 32 bytes");
+    }
+
+    // Do not pass input.plaintext to the legacy class. This preserves the
+    // encrypted payload while intentionally discarding historical cache data.
+    const legacy = LegacyV3Envelope.fromJSON({
+      version: 3,
+      fingerprint: input.fingerprint,
+      payload: input.payload,
+    });
+    const binary = new Uint8Array(legacy.toBinary());
+    if (binary.byteLength < 34 || binary.byteLength > MAX_LEGACY_V3_BYTES) {
+      binary.fill(0);
+      throw new MajikEnvelopeError("Legacy MJKMSG V3 JSON payload has an invalid size");
+    }
+    return new MajikEnvelopeV3(legacy, binary);
   }
 
   static fromMJKMSGString(value: string): MajikEnvelopeV3 {
