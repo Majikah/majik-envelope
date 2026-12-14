@@ -12,6 +12,7 @@ import type { KeyDerivationHandler } from "../../core/crypto/kdf/handler.js";
 import { KEM_HANDLER_REGISTRY } from "../../core/crypto/kem/registry.js";
 import type { KEMHandler } from "../../core/crypto/kem/handler.js";
 import { secureFillMany } from "../../core/crypto/zeroize.js";
+import { matchesByteLengthConstraint } from "../../core/crypto/registry-utils.js";
 import {
   MJKMSG_V1_DEFAULT_SUITE,
   MJKMSG_V1_CRYPTO_SUITE_REGISTRY,
@@ -28,6 +29,7 @@ import {
   encodeMJKMSGV1Envelope,
   MJKMSG_MAGIC,
   MJKMSG_V1_MAX_PLAINTEXT_BYTES,
+  MJKMSG_V1_MAX_ENVELOPE_BYTES,
   validateMJKMSGV1Envelope,
 } from "./wire.js";
 import type {
@@ -136,6 +138,9 @@ function normalizeText(
   nonEmpty = true,
 ): string {
   if (typeof value !== "string") throw new TypeError(label + " must be a string");
+  if (value.length > maxBytes) {
+    throw new RangeError(label + " exceeds " + maxBytes + " UTF-8 bytes");
+  }
   assertWellFormedText(value, label);
   if (nonEmpty && value.trim().length === 0) throw new TypeError(label + " must not be blank");
   if (value.trim() !== value) throw new TypeError(label + " must not have leading or trailing whitespace");
@@ -145,19 +150,155 @@ function normalizeText(
   return value;
 }
 
-function normalizeIdentity(value: unknown, label: string): MJKMSGV1Identity {
+function snapshotDataRecord(
+  value: unknown,
+  label: string,
+  requiredKeys: readonly string[],
+  optionalKeys: readonly string[] = [],
+): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new TypeError(label + " must be an identity object");
+    throw new TypeError(label + " must be a plain object");
   }
-  const record = value as Record<string, unknown>;
-  const keys = Reflect.ownKeys(record);
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) {
+    throw new TypeError(label + " must not use a custom prototype");
+  }
+
+  const allowed = new Set([...requiredKeys, ...optionalKeys]);
+  const ownKeys = Reflect.ownKeys(value);
   if (
-    keys.length !== 2 ||
-    !keys.includes("identityFingerprint") ||
-    !keys.includes("identityPublicKey")
+    ownKeys.length < requiredKeys.length ||
+    ownKeys.some((key) => typeof key !== "string" || !allowed.has(key))
   ) {
-    throw new TypeError(label + " must contain exactly identityFingerprint and identityPublicKey");
+    throw new TypeError(label + " contains missing or unexpected fields");
   }
+
+  const snapshot: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+  for (const key of ownKeys as string[]) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor || !descriptor.enumerable || !Object.prototype.hasOwnProperty.call(descriptor, "value")) {
+      throw new TypeError(label + "." + key + " must be an enumerable own data property");
+    }
+    snapshot[key] = descriptor.value;
+  }
+  for (const key of requiredKeys) {
+    if (!Object.prototype.hasOwnProperty.call(snapshot, key)) {
+      throw new TypeError(label + " is missing required field " + key);
+    }
+  }
+  return snapshot;
+}
+
+function snapshotDenseArray(value: unknown, label: string, maximumLength: number): unknown[] {
+  if (!Array.isArray(value)) throw new TypeError(label + " must be an array");
+  const length = value.length;
+  if (!Number.isSafeInteger(length) || length < 1 || length > maximumLength) {
+    throw new RangeError(label + " must contain between 1 and " + maximumLength + " entries");
+  }
+  const keys = Reflect.ownKeys(value);
+  if (keys.length !== length + 1 || !keys.includes("length")) {
+    throw new TypeError(label + " must be dense and must not have custom properties");
+  }
+  const snapshot: unknown[] = new Array(length);
+  for (let index = 0; index < length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+    if (!descriptor || !descriptor.enumerable || !Object.prototype.hasOwnProperty.call(descriptor, "value")) {
+      throw new TypeError(label + " must not contain sparse or accessor-backed entries");
+    }
+    snapshot[index] = descriptor.value;
+  }
+  return snapshot;
+}
+
+function snapshotBytes(value: unknown, label: string, maximumBytes: number): Uint8Array {
+  if (!(value instanceof Uint8Array)) throw new TypeError(label + " must be a Uint8Array");
+  if (!(value.buffer instanceof ArrayBuffer)) {
+    throw new TypeError(label + " must not be backed by shared memory");
+  }
+  const length = value.byteLength;
+  if (!Number.isSafeInteger(length) || length > maximumBytes) {
+    throw new RangeError(label + " exceeds the configured byte limit");
+  }
+  const copy = new Uint8Array(length);
+  for (let index = 0; index < length; index += 1) copy[index] = value[index]!;
+  return copy;
+}
+
+function snapshotEncryptOptions(value: unknown): MJKMSGV1EncryptOptions {
+  const record = snapshotDataRecord(
+    value,
+    "encryption options",
+    ["recipients", "plaintext"],
+    ["sender", "contentType", "contentEncoding", "compression", "suiteId", "suites"],
+  );
+  const recipients = snapshotDenseArray(record.recipients, "recipients", 128);
+  let compression = record.compression;
+  if (compression !== undefined && compression !== false) {
+    compression = snapshotDataRecord(
+      compression,
+      "compression options",
+      [],
+      ["algorithm", "level"],
+    );
+  }
+  const plaintext = snapshotBytes(
+    record.plaintext,
+    "plaintext",
+    MJKMSG_V1_MAX_PLAINTEXT_BYTES,
+  );
+  return Object.freeze({
+    ...record,
+    recipients,
+    plaintext,
+    ...(compression !== undefined ? { compression } : {}),
+  }) as unknown as MJKMSGV1EncryptOptions;
+}
+
+function snapshotDecryptOptions(value: unknown): {
+  envelope: MJKMSGV1Envelope | Uint8Array;
+  recipient: MJKMSGV1RecipientPrivateKey;
+  suites?: CryptoSuiteRegistry;
+  ownedPublicKey: Uint8Array;
+  ownedSecretKey: Uint8Array;
+} {
+  const record = snapshotDataRecord(value, "decryption options", ["envelope", "recipient"], ["suites"]);
+  const envelope = record.envelope instanceof Uint8Array
+    ? snapshotBytes(record.envelope, "envelope", MJKMSG_V1_MAX_ENVELOPE_BYTES)
+    : record.envelope;
+  let ownedPublicKey: Uint8Array | undefined;
+  let ownedSecretKey: Uint8Array | undefined;
+  try {
+    const recipient = snapshotDataRecord(
+      record.recipient,
+      "recipient key material",
+      ["identityFingerprint", "identityPublicKey", "kemPublicKey", "kemSecretKey"],
+    );
+    ownedPublicKey = snapshotBytes(recipient.kemPublicKey, "recipient.kemPublicKey", 4096);
+    ownedSecretKey = snapshotBytes(recipient.kemSecretKey, "recipient.kemSecretKey", 8192);
+    return {
+      envelope: envelope as MJKMSGV1Envelope | Uint8Array,
+      recipient: {
+        identityFingerprint: recipient.identityFingerprint as string,
+        identityPublicKey: recipient.identityPublicKey as string,
+        kemPublicKey: ownedPublicKey,
+        kemSecretKey: ownedSecretKey,
+      },
+      ...(record.suites !== undefined ? { suites: record.suites as CryptoSuiteRegistry } : {}),
+      ownedPublicKey,
+      ownedSecretKey,
+    };
+  } catch (error) {
+    secureFillMany(envelope instanceof Uint8Array ? envelope : undefined, ownedPublicKey, ownedSecretKey);
+    throw error;
+  }
+}
+
+function normalizeIdentity(value: unknown, label: string): MJKMSGV1Identity {
+  const record = snapshotDataRecord(
+    value,
+    label,
+    ["identityFingerprint", "identityPublicKey"],
+  );
   return Object.freeze({
     identityFingerprint: normalizeText(record.identityFingerprint, label + ".identityFingerprint", 256),
     identityPublicKey: normalizeText(record.identityPublicKey, label + ".identityPublicKey", 256),
@@ -169,61 +310,63 @@ function normalizeRecipientInputs(
   suiteId: string,
   suites: CryptoSuiteRegistry,
 ): readonly NormalizedRecipient[] {
-  if (!Array.isArray(recipients) || recipients.length === 0 || recipients.length > 128) {
-    throw new RangeError("recipients must contain between 1 and 128 entries");
-  }
+  const inputs = snapshotDenseArray(recipients, "recipients", 128);
   const suite = suites.require(suiteId);
   const kem = KEM_HANDLER_REGISTRY.get(suite.kemKeyId);
   if (!kem) fail("The selected MJKMSG V1 KEM handler is unavailable");
   const seen = new Set<string>();
-  const normalized = recipients.map((input, index) => {
-    if (!input || typeof input !== "object" || Array.isArray(input)) {
-      throw new TypeError("recipients[" + index + "] must be an object");
-    }
-    const record = input as Record<string, unknown>;
-    const keys = Reflect.ownKeys(record);
-    if (
-      keys.length !== 3 ||
-      !keys.includes("identityFingerprint") ||
-      !keys.includes("identityPublicKey") ||
-      !keys.includes("kemPublicKey")
-    ) {
-      throw new TypeError(
-        "recipients[" + index + "] must contain exactly identityFingerprint, identityPublicKey, and kemPublicKey",
+  const normalized: NormalizedRecipient[] = [];
+  try {
+    for (let index = 0; index < inputs.length; index += 1) {
+      const record = snapshotDataRecord(
+        inputs[index],
+        "recipients[" + index + "]",
+        ["identityFingerprint", "identityPublicKey", "kemPublicKey"],
       );
+      const identity = normalizeIdentity({
+        identityFingerprint: record.identityFingerprint,
+        identityPublicKey: record.identityPublicKey,
+      }, "recipients[" + index + "]");
+      if (seen.has(identity.identityFingerprint)) {
+        throw new TypeError("Duplicate recipient identity fingerprint");
+      }
+      seen.add(identity.identityFingerprint);
+      const kemPublicKey = snapshotBytes(
+        record.kemPublicKey,
+        "recipients[" + index + "].kemPublicKey",
+        4096,
+      );
+      if (!matchesByteLengthConstraint(kemPublicKey.byteLength, kem.sizes.publicKey)) {
+        secureFillMany(kemPublicKey);
+        throw new TypeError("Recipient KEM public key has an invalid length");
+      }
+      try {
+        const kemKeyFingerprint = computeMJKMSGV1KemPublicKeyFingerprint({
+          publicKey: kemPublicKey,
+          keyId: suite.kemKeyId,
+          suiteId,
+          suites,
+        });
+        normalized.push({
+          ...identity,
+          kemPublicKey,
+          kemKeyFingerprint,
+        });
+      } catch (error) {
+        secureFillMany(kemPublicKey);
+        throw error;
+      }
     }
-    const identity = normalizeIdentity({
-      identityFingerprint: record.identityFingerprint,
-      identityPublicKey: record.identityPublicKey,
-    }, "recipients[" + index + "]");
-    if (seen.has(identity.identityFingerprint)) {
-      throw new TypeError("Duplicate recipient identity fingerprint");
+  } catch (error) {
+    for (const recipient of normalized) {
+      secureFillMany(recipient.kemPublicKey, recipient.kemKeyFingerprint);
     }
-    seen.add(identity.identityFingerprint);
-    if (!(record.kemPublicKey instanceof Uint8Array)) {
-      throw new TypeError("recipients[" + index + "].kemPublicKey must be a Uint8Array");
-    }
-    const kemPublicKey = Uint8Array.from(record.kemPublicKey);
-    if (typeof kem.sizes.publicKey === "number" && kemPublicKey.byteLength !== kem.sizes.publicKey) {
-      secureFillMany(kemPublicKey);
-      throw new TypeError("Recipient KEM public key has an invalid length");
-    }
-    const kemKeyFingerprint = computeMJKMSGV1KemPublicKeyFingerprint({
-      publicKey: kemPublicKey,
-      keyId: suite.kemKeyId,
-      suiteId,
-      suites,
-    });
-    return {
-      ...identity,
-      kemPublicKey,
-      kemKeyFingerprint,
-    };
-  });
-  const encoder = UTF8_ENCODER;
+    throw error;
+  }
+
   normalized.sort((left, right) => {
-    const a = encoder.encode(left.identityFingerprint);
-    const b = encoder.encode(right.identityFingerprint);
+    const a = UTF8_ENCODER.encode(left.identityFingerprint);
+    const b = UTF8_ENCODER.encode(right.identityFingerprint);
     const length = Math.min(a.byteLength, b.byteLength);
     for (let index = 0; index < length; index += 1) {
       if (a[index] !== b[index]) return a[index]! < b[index]! ? -1 : 1;
@@ -277,7 +420,11 @@ async function prepareContent(
   }
 
   const suite = suites.require(suiteId);
-  const algorithm = options.compression.algorithm ?? "compression:zstd";
+  const algorithm = normalizeText(
+    options.compression.algorithm ?? "compression:zstd",
+    "compression.algorithm",
+    128,
+  ) as CompressionAlgorithmId;
   if (!suite.compressionAlgorithms.includes(algorithm)) {
     throw new TypeError("Compression algorithm is not permitted by the selected MJKMSG V1 suite");
   }
@@ -462,18 +609,28 @@ async function createEnvelope(
 export async function encryptMJKMSGV1Shared(
   options: MJKMSGV1EncryptOptions,
 ): Promise<MJKMSGV1Envelope> {
-  const suites = options.suites ?? MJKMSG_V1_CRYPTO_SUITE_REGISTRY;
-  const suiteId = options.suiteId ?? MJKMSG_V1_DEFAULT_SUITE.id;
-  const suite = suites.require(suiteId);
-  if (suite.protocolVersion !== 1) fail("The selected suite is not approved for MJKMSG V1");
-  const sender = normalizeSender(options.sender);
-  const recipients = normalizeRecipientInputs(options.recipients, suiteId, suites);
-  const prepared = await prepareContent(options, suiteId, suites);
+  const input = snapshotEncryptOptions(options);
+  let recipients: readonly NormalizedRecipient[] = [];
+  let prepared: PreparedContent | undefined;
   try {
+    const suites = input.suites ?? MJKMSG_V1_CRYPTO_SUITE_REGISTRY;
+    const suiteId = normalizeText(
+      input.suiteId ?? MJKMSG_V1_DEFAULT_SUITE.id,
+      "suiteId",
+      128,
+    );
+    const suite = suites.require(suiteId);
+    if (suite.protocolVersion !== 1) fail("The selected suite is not approved for MJKMSG V1");
+    const sender = normalizeSender(input.sender);
+    recipients = normalizeRecipientInputs(input.recipients, suiteId, suites);
+    prepared = await prepareContent(input, suiteId, suites);
     return await createEnvelope(recipients, sender, prepared, "shared", suiteId, suites);
   } finally {
-    if (prepared.ownedCompressedBytes) secureFillMany(prepared.bytes);
-    for (const recipient of recipients) secureFillMany(recipient.kemPublicKey);
+    if (prepared?.ownedCompressedBytes) secureFillMany(prepared.bytes);
+    secureFillMany(input.plaintext);
+    for (const recipient of recipients) {
+      secureFillMany(recipient.kemPublicKey, recipient.kemKeyFingerprint);
+    }
   }
 }
 
@@ -481,15 +638,22 @@ export async function encryptMJKMSGV1Shared(
 export async function encryptMJKMSGV1PerRecipient(
   options: MJKMSGV1EncryptOptions,
 ): Promise<readonly MJKMSGV1Envelope[]> {
-  const suites = options.suites ?? MJKMSG_V1_CRYPTO_SUITE_REGISTRY;
-  const suiteId = options.suiteId ?? MJKMSG_V1_DEFAULT_SUITE.id;
-  const suite = suites.require(suiteId);
-  if (suite.protocolVersion !== 1) fail("The selected suite is not approved for MJKMSG V1");
-  const sender = normalizeSender(options.sender);
-  const recipients = normalizeRecipientInputs(options.recipients, suiteId, suites);
-  const prepared = await prepareContent(options, suiteId, suites);
+  const input = snapshotEncryptOptions(options);
+  let recipients: readonly NormalizedRecipient[] = [];
+  let prepared: PreparedContent | undefined;
   const envelopes: MJKMSGV1Envelope[] = [];
   try {
+    const suites = input.suites ?? MJKMSG_V1_CRYPTO_SUITE_REGISTRY;
+    const suiteId = normalizeText(
+      input.suiteId ?? MJKMSG_V1_DEFAULT_SUITE.id,
+      "suiteId",
+      128,
+    );
+    const suite = suites.require(suiteId);
+    if (suite.protocolVersion !== 1) fail("The selected suite is not approved for MJKMSG V1");
+    const sender = normalizeSender(input.sender);
+    recipients = normalizeRecipientInputs(input.recipients, suiteId, suites);
+    prepared = await prepareContent(input, suiteId, suites);
     for (const recipient of recipients) {
       envelopes.push(await createEnvelope([recipient], sender, prepared, "per-recipient", suiteId, suites));
     }
@@ -499,8 +663,11 @@ export async function encryptMJKMSGV1PerRecipient(
     envelopes.length = 0;
     throw error;
   } finally {
-    if (prepared.ownedCompressedBytes) secureFillMany(prepared.bytes);
-    for (const recipient of recipients) secureFillMany(recipient.kemPublicKey);
+    if (prepared?.ownedCompressedBytes) secureFillMany(prepared.bytes);
+    secureFillMany(input.plaintext);
+    for (const recipient of recipients) {
+      secureFillMany(recipient.kemPublicKey, recipient.kemKeyFingerprint);
+    }
   }
 }
 
@@ -516,123 +683,125 @@ export async function encryptMJKMSGV1SharedToMJKMSG(
 export async function decryptMJKMSGV1(
   options: MJKMSGV1DecryptOptions,
 ): Promise<Uint8Array> {
-  const suites = options.suites ?? MJKMSG_V1_CRYPTO_SUITE_REGISTRY;
-  const envelope = options.envelope instanceof Uint8Array
-    ? decodeMJKMSGV1Envelope(options.envelope, { suites })
-    : validateMJKMSGV1Envelope(options.envelope, { suites });
-  const suite = suites.require(envelope.suiteId);
-  const { kem, aead, kdf } = getSuiteHandlers(envelope.suiteId, suites);
-  const recipientInput = options.recipient;
-  if (!recipientInput || typeof recipientInput !== "object") {
-    throw new TypeError("recipient key material is required");
-  }
-  const identity = normalizeIdentity({
-    identityFingerprint: recipientInput.identityFingerprint,
-    identityPublicKey: recipientInput.identityPublicKey,
-  }, "recipient");
-  if (!(recipientInput.kemPublicKey instanceof Uint8Array) ||
-      !(recipientInput.kemSecretKey instanceof Uint8Array)) {
-    throw new TypeError("recipient KEM public and secret keys must be Uint8Array values");
-  }
-  const selected = envelope.recipients.find(
-    (entry) => entry.identityFingerprint === identity.identityFingerprint,
-  );
-  if (!selected || selected.identityPublicKey !== identity.identityPublicKey) {
-    fail("MJKMSG V1 decryption failed");
-  }
-
-  const computedFingerprint = computeMJKMSGV1KemPublicKeyFingerprint({
-    publicKey: recipientInput.kemPublicKey,
-    keyId: suite.kemKeyId,
-    suiteId: suite.id,
-    suites,
-  });
-  if (!constantTimeEqual(computedFingerprint, selected.kemKeyFingerprint)) {
-    secureFillMany(computedFingerprint);
-    fail("MJKMSG V1 decryption failed");
-  }
-  secureFillMany(computedFingerprint);
-
-  let sharedSecret: Uint8Array | undefined;
-  let wrappingKey: Uint8Array | undefined;
-  let cek: Uint8Array | undefined;
-  let authenticatedPayload: Uint8Array | undefined;
-  let plaintext: Uint8Array | undefined;
+  const snapshot = snapshotDecryptOptions(options);
+  const recipientInput = snapshot.recipient;
   try {
-    sharedSecret = await kem.decapsulate({
-      encapsulation: selected.encapsulation,
-      secretKey: recipientInput.kemSecretKey,
-    });
-    const info = encodeMJKMSGV1RecipientWrapKeyInfo(
-      envelope,
-      selected.identityFingerprint,
-      { suites },
+    const suites = snapshot.suites ?? MJKMSG_V1_CRYPTO_SUITE_REGISTRY;
+    const envelope = snapshot.envelope instanceof Uint8Array
+      ? decodeMJKMSGV1Envelope(snapshot.envelope, { suites })
+      : validateMJKMSGV1Envelope(snapshot.envelope, { suites });
+    const suite = suites.require(envelope.suiteId);
+    const { kem, aead, kdf } = getSuiteHandlers(envelope.suiteId, suites);
+    if (
+      !matchesByteLengthConstraint(recipientInput.kemPublicKey.byteLength, kem.sizes.publicKey) ||
+      !matchesByteLengthConstraint(recipientInput.kemSecretKey.byteLength, kem.sizes.secretKey)
+    ) {
+      fail("MJKMSG V1 decryption failed");
+    }
+    const identity = normalizeIdentity({
+      identityFingerprint: recipientInput.identityFingerprint,
+      identityPublicKey: recipientInput.identityPublicKey,
+    }, "recipient");
+    const selected = envelope.recipients.find(
+      (entry) => entry.identityFingerprint === identity.identityFingerprint,
     );
-    const wrapAAD = encodeMJKMSGV1RecipientWrapAAD(
-      envelope,
-      selected.identityFingerprint,
-      { suites },
-    );
-    wrappingKey = await kdf.derive({
-      inputKeyMaterial: sharedSecret,
-      salt: envelope.envelopeId,
-      info,
-      length: aead.sizes.key as number,
-    });
-    cek = await aead.decrypt({
-      key: wrappingKey,
-      nonce: selected.wrapping.nonce,
-      ciphertext: selected.wrapping.ciphertext,
-      associatedData: wrapAAD,
-    }) ?? undefined;
-    if (!cek || cek.byteLength !== aead.sizes.key) {
+    if (!selected || selected.identityPublicKey !== identity.identityPublicKey) {
       fail("MJKMSG V1 decryption failed");
     }
 
-    const contentAAD = encodeMJKMSGV1ContentAAD(envelope, { suites });
-    authenticatedPayload = await aead.decrypt({
-      key: cek,
-      nonce: envelope.encryptedPayload.nonce,
-      ciphertext: envelope.encryptedPayload.ciphertext,
-      associatedData: contentAAD,
-    }) ?? undefined;
-    if (!authenticatedPayload) fail("MJKMSG V1 decryption failed");
+    const computedFingerprint = computeMJKMSGV1KemPublicKeyFingerprint({
+      publicKey: recipientInput.kemPublicKey,
+      keyId: suite.kemKeyId,
+      suiteId: suite.id,
+      suites,
+    });
+    const fingerprintMatches = constantTimeEqual(computedFingerprint, selected.kemKeyFingerprint);
+    secureFillMany(computedFingerprint);
+    if (!fingerprintMatches) fail("MJKMSG V1 decryption failed");
 
-    if (envelope.content.compression) {
-      const { algorithm, uncompressedLength } = envelope.content.compression;
-      if (!suite.compressionAlgorithms.includes(algorithm)) {
+    let sharedSecret: Uint8Array | undefined;
+    let wrappingKey: Uint8Array | undefined;
+    let cek: Uint8Array | undefined;
+    let authenticatedPayload: Uint8Array | undefined;
+    let plaintext: Uint8Array | undefined;
+    try {
+      sharedSecret = await kem.decapsulate({
+        encapsulation: selected.encapsulation,
+        secretKey: recipientInput.kemSecretKey,
+      });
+      const info = encodeMJKMSGV1RecipientWrapKeyInfo(
+        envelope,
+        selected.identityFingerprint,
+        { suites },
+      );
+      const wrapAAD = encodeMJKMSGV1RecipientWrapAAD(
+        envelope,
+        selected.identityFingerprint,
+        { suites },
+      );
+      wrappingKey = await kdf.derive({
+        inputKeyMaterial: sharedSecret,
+        salt: envelope.envelopeId,
+        info,
+        length: aead.sizes.key as number,
+      });
+      cek = await aead.decrypt({
+        key: wrappingKey,
+        nonce: selected.wrapping.nonce,
+        ciphertext: selected.wrapping.ciphertext,
+        associatedData: wrapAAD,
+      }) ?? undefined;
+      if (!cek || cek.byteLength !== aead.sizes.key) {
         fail("MJKMSG V1 decryption failed");
       }
-      const codec = COMPRESSION_CODEC_REGISTRY.get(algorithm);
-      if (!codec) fail("MJKMSG V1 decryption failed");
-      plaintext = await codec.decompress(authenticatedPayload, {
-        expectedOutputBytes: uncompressedLength,
-        maxInputBytes: MJKMSG_V1_MAX_PLAINTEXT_BYTES,
-        maxOutputBytes: MJKMSG_V1_MAX_PLAINTEXT_BYTES,
-      });
-      secureFillMany(authenticatedPayload);
-      authenticatedPayload = undefined;
-    } else {
-      plaintext = authenticatedPayload;
-      authenticatedPayload = undefined;
-    }
 
-    if (plaintext.byteLength > MJKMSG_V1_MAX_PLAINTEXT_BYTES) {
-      fail("MJKMSG V1 plaintext exceeds the 64 MiB limit");
+      const contentAAD = encodeMJKMSGV1ContentAAD(envelope, { suites });
+      authenticatedPayload = await aead.decrypt({
+        key: cek,
+        nonce: envelope.encryptedPayload.nonce,
+        ciphertext: envelope.encryptedPayload.ciphertext,
+        associatedData: contentAAD,
+      }) ?? undefined;
+      if (!authenticatedPayload) fail("MJKMSG V1 decryption failed");
+
+      if (envelope.content.compression) {
+        const { algorithm, uncompressedLength } = envelope.content.compression;
+        if (!suite.compressionAlgorithms.includes(algorithm)) {
+          fail("MJKMSG V1 decryption failed");
+        }
+        const codec = COMPRESSION_CODEC_REGISTRY.get(algorithm);
+        if (!codec) fail("MJKMSG V1 decryption failed");
+        plaintext = await codec.decompress(authenticatedPayload, {
+          expectedOutputBytes: uncompressedLength,
+          maxInputBytes: MJKMSG_V1_MAX_PLAINTEXT_BYTES,
+          maxOutputBytes: MJKMSG_V1_MAX_PLAINTEXT_BYTES,
+        });
+        secureFillMany(authenticatedPayload);
+        authenticatedPayload = undefined;
+      } else {
+        plaintext = authenticatedPayload;
+        authenticatedPayload = undefined;
+      }
+
+      if (plaintext.byteLength > MJKMSG_V1_MAX_PLAINTEXT_BYTES) {
+        fail("MJKMSG V1 plaintext exceeds the 64 MiB limit");
+      }
+      if (envelope.content.contentEncoding === "utf-8") {
+        validateUtf8(plaintext, "decrypted content");
+      }
+      const result = plaintext;
+      plaintext = undefined;
+      return result;
+    } catch (error) {
+      if (error instanceof MajikEnvelopeError && error.message === "MJKMSG V1 decryption failed") {
+        throw error;
+      }
+      throw new MajikEnvelopeError("MJKMSG V1 decryption failed", error);
+    } finally {
+      secureFillMany(sharedSecret, wrappingKey, cek, authenticatedPayload, plaintext);
     }
-    if (envelope.content.contentEncoding === "utf-8") {
-      validateUtf8(plaintext, "decrypted content");
-    }
-    const result = plaintext;
-    plaintext = undefined;
-    return result;
-  } catch (error) {
-    if (error instanceof MajikEnvelopeError && error.message === "MJKMSG V1 decryption failed") {
-      throw error;
-    }
-    throw new MajikEnvelopeError("MJKMSG V1 decryption failed", error);
   } finally {
-    secureFillMany(sharedSecret, wrappingKey, cek, authenticatedPayload, plaintext);
+    secureFillMany(snapshot.ownedPublicKey, snapshot.ownedSecretKey);
   }
 }
 

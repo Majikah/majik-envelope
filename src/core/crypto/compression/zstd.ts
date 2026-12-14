@@ -24,6 +24,17 @@ export const V1_MAX_COMPRESSION_INPUT_BYTES = 64 * 1024 * 1024;
 export const V1_MAX_DECOMPRESSED_BYTES = 64 * 1024 * 1024;
 const ZSTD_DECOMPRESSION_INPUT_CHUNK_BYTES = 64 * 1024;
 
+function copyBytes(value: Uint8Array): Uint8Array {
+  if (!(value.buffer instanceof ArrayBuffer)) {
+    throw new TypeError("Zstandard input must not be backed by shared memory");
+  }
+  const output = new Uint8Array(value.byteLength);
+  for (let index = 0; index < value.byteLength; index += 1) {
+    output[index] = value[index]!;
+  }
+  return output;
+}
+
 function assertBoundedInteger(
   value: unknown,
   field: string,
@@ -50,21 +61,47 @@ function validateDecompressionOptions(
   maxRatio?: number;
 } {
   if (!options || typeof options !== "object" || Array.isArray(options)) {
-    throw new TypeError("Zstandard decompression options must be an object");
+    throw new TypeError("Zstandard decompression options must be a plain object");
   }
-  const maxOutput = options.maxOutputBytes ?? V1_MAX_DECOMPRESSED_BYTES;
-  const maxInput = options.maxInputBytes ?? V1_MAX_COMPRESSION_INPUT_BYTES;
-  assertBoundedInteger(maxOutput, "maxOutputBytes", V1_MAX_DECOMPRESSED_BYTES);
-  assertBoundedInteger(
-    maxInput,
-    "maxInputBytes",
-    V1_MAX_COMPRESSION_INPUT_BYTES,
-  );
-  assertBoundedInteger(
-    options.expectedOutputBytes,
+  const prototype = Object.getPrototypeOf(options);
+  if (prototype !== Object.prototype && prototype !== null) {
+    throw new TypeError("Zstandard decompression options must not use a custom prototype");
+  }
+  const allowed = new Set([
     "expectedOutputBytes",
-    maxOutput,
-  );
+    "maxOutputBytes",
+    "maxInputBytes",
+    "maxExpansionRatio",
+  ]);
+  const ownKeys = Reflect.ownKeys(options);
+  if (
+    !ownKeys.includes("expectedOutputBytes") ||
+    ownKeys.some((key) => typeof key !== "string" || !allowed.has(key))
+  ) {
+    throw new TypeError("Zstandard decompression options contain missing or unexpected fields");
+  }
+  const values: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+  for (const key of ownKeys as string[]) {
+    const descriptor = Object.getOwnPropertyDescriptor(options, key);
+    if (
+      !descriptor ||
+      !descriptor.enumerable ||
+      !Object.prototype.hasOwnProperty.call(descriptor, "value")
+    ) {
+      throw new TypeError("Zstandard decompression option " + key + " must be an own data property");
+    }
+    values[key] = descriptor.value;
+  }
+
+  const maxOutput = values.maxOutputBytes === undefined
+    ? V1_MAX_DECOMPRESSED_BYTES
+    : values.maxOutputBytes;
+  const maxInput = values.maxInputBytes === undefined
+    ? V1_MAX_COMPRESSION_INPUT_BYTES
+    : values.maxInputBytes;
+  assertBoundedInteger(maxOutput, "maxOutputBytes", V1_MAX_DECOMPRESSED_BYTES);
+  assertBoundedInteger(maxInput, "maxInputBytes", V1_MAX_COMPRESSION_INPUT_BYTES);
+  assertBoundedInteger(values.expectedOutputBytes, "expectedOutputBytes", maxOutput);
   if (data.byteLength > maxInput) {
     throw new RangeError(
       `Compressed input exceeds the configured maximum of ${maxInput} bytes`,
@@ -72,27 +109,23 @@ function validateDecompressionOptions(
   }
 
   let maxRatio: number | undefined;
-  if (options.maxExpansionRatio !== undefined) {
-    maxRatio = options.maxExpansionRatio;
+  if (values.maxExpansionRatio !== undefined) {
+    maxRatio = values.maxExpansionRatio as number;
     if (!Number.isFinite(maxRatio) || maxRatio <= 0) {
-      throw new RangeError(
-        "maxExpansionRatio must be a positive finite number",
-      );
+      throw new RangeError("maxExpansionRatio must be a positive finite number");
     }
     if (
-      options.expectedOutputBytes > 0 &&
+      (values.expectedOutputBytes as number) > 0 &&
       (data.byteLength === 0 ||
-        options.expectedOutputBytes / data.byteLength > maxRatio)
+        (values.expectedOutputBytes as number) / data.byteLength > maxRatio)
     ) {
-      throw new RangeError(
-        "Decompressed output exceeds the configured expansion ratio",
-      );
+      throw new RangeError("Decompressed output exceeds the configured expansion ratio");
     }
   }
   return {
-    expected: options.expectedOutputBytes,
-    maxOutput,
-    maxInput,
+    expected: values.expectedOutputBytes as number,
+    maxOutput: maxOutput as number,
+    maxInput: maxInput as number,
     ...(maxRatio !== undefined ? { maxRatio } : {}),
   };
 }
@@ -127,16 +160,21 @@ export const ZSTD_CODEC: CompressionCodec<typeof ZSTD_COMPRESSION_ID> =
           `Zstandard level must be an integer from ${ZSTD_MIN_LEVEL} to ${ZSTD_MAX_LEVEL}`,
         );
       }
-      const output = await zstdCompress(data, level, true);
-      if (
-        !(output instanceof Uint8Array) ||
-        output.byteLength > V1_MAX_COMPRESSION_INPUT_BYTES
-      ) {
-        throw new RangeError(
-          "Zstandard produced an invalid or oversized compressed output",
-        );
+      const input = copyBytes(data);
+      try {
+        const output = await zstdCompress(input, level, true);
+        if (
+          !(output instanceof Uint8Array) ||
+          output.byteLength > V1_MAX_COMPRESSION_INPUT_BYTES
+        ) {
+          throw new RangeError(
+            "Zstandard produced an invalid or oversized compressed output",
+          );
+        }
+        return output;
+      } finally {
+        secureFill(input);
       }
-      return output;
     },
 
     async decompress(
@@ -144,44 +182,52 @@ export const ZSTD_CODEC: CompressionCodec<typeof ZSTD_COMPRESSION_ID> =
       options: CompressionDecompressionOptions,
     ): Promise<Uint8Array> {
       assertByteArray(data, "Zstandard compressed input");
-      if (data.byteLength === 0)
+      if (data.byteLength === 0) {
         throw new TypeError("Zstandard compressed input must not be empty");
-      const config = validateDecompressionOptions(data, options);
-      const output = new Uint8Array(config.expected);
+      }
+      if (data.byteLength > V1_MAX_COMPRESSION_INPUT_BYTES) {
+        throw new RangeError("Zstandard compressed input exceeds the 64 MiB limit");
+      }
+      const input = copyBytes(data);
+      let output: Uint8Array | undefined;
       let offset = 0;
       let stream:
         | Awaited<ReturnType<typeof createDecompressStream>>
         | undefined;
 
-      const append = (chunk: Uint8Array): void => {
-        if (!(chunk instanceof Uint8Array))
-          throw new TypeError("Zstandard decoder returned a non-byte output");
-        const next = offset + chunk.byteLength;
-        if (
-          !Number.isSafeInteger(next) ||
-          next > config.expected ||
-          next > config.maxOutput
-        ) {
-          throw new RangeError(
-            `Zstandard decompression exceeds the expected output limit of ${config.expected} bytes`,
-          );
-        }
-        output.set(chunk, offset);
-        offset = next;
-      };
-
       try {
+        const config = validateDecompressionOptions(input, options);
+        output = new Uint8Array(config.expected);
+
+        const append = (chunk: Uint8Array): void => {
+          if (!(chunk instanceof Uint8Array)) {
+            throw new TypeError("Zstandard decoder returned a non-byte output");
+          }
+          const next = offset + chunk.byteLength;
+          if (
+            !Number.isSafeInteger(next) ||
+            next > config.expected ||
+            next > config.maxOutput
+          ) {
+            throw new RangeError(
+              `Zstandard decompression exceeds the expected output limit of ${config.expected} bytes`,
+            );
+          }
+          output!.set(chunk, offset);
+          offset = next;
+        };
+
         stream = await createDecompressStream(ContentChecksum.Verify);
         for (
           let start = 0;
-          start < data.byteLength;
+          start < input.byteLength;
           start += ZSTD_DECOMPRESSION_INPUT_CHUNK_BYTES
         ) {
-          const chunk = data.subarray(
+          const chunk = input.subarray(
             start,
             Math.min(
               start + ZSTD_DECOMPRESSION_INPUT_CHUNK_BYTES,
-              data.byteLength,
+              input.byteLength,
             ),
           );
           append(stream.push(chunk));
@@ -192,12 +238,15 @@ export const ZSTD_CODEC: CompressionCodec<typeof ZSTD_COMPRESSION_ID> =
             `Zstandard output length mismatch: expected ${config.expected}, received ${offset}`,
           );
         }
-        return output;
+        const result = output;
+        output = undefined;
+        return result;
       } catch (error) {
         secureFill(output);
         throw error;
       } finally {
         stream?.free();
+        secureFill(input);
       }
     },
   });

@@ -1,4 +1,8 @@
 import { MajikEnvelopeError } from "../../core/error.js";
+import {
+  normalizeLegacyV3Fingerprint,
+  snapshotLegacyV3Record,
+} from "./v3/validation.js";
 import { MajikEnvelope as LegacyV3Envelope } from "./v3/majik-envelope.js";
 import type { MajikIdentity } from "./v3/majik-envelope.js";
 import type { MajikEnvelopeJSON } from "./v3/types.js";
@@ -20,6 +24,11 @@ function encodeBase64(bytes: Uint8Array): string {
 }
 
 function decodeBase64(value: string): Uint8Array {
+  const maximumCharacters = Math.ceil(MAX_LEGACY_V3_BYTES / 3) * 4;
+  const minimumCharacters = Math.ceil(34 / 3) * 4;
+  if (typeof value !== "string" || value.length < minimumCharacters || value.length > maximumCharacters) {
+    throw new MajikEnvelopeError("Legacy MJKMSG V3 scanner payload exceeds the encoded size bounds");
+  }
   if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) {
     throw new MajikEnvelopeError("Legacy MJKMSG V3 scanner payload is not canonical Base64");
   }
@@ -117,15 +126,32 @@ export class MajikEnvelopeV3 {
 
   /** Parse exactly the legacy V3 binary representation; no fallback is attempted. */
   static fromMJKMSG(input: Uint8Array | ArrayBuffer): MajikEnvelopeV3 {
+    // Enforce the size ceiling before allocating a defensive copy.
+    const inputLength = input instanceof Uint8Array
+      ? input.byteLength
+      : input instanceof ArrayBuffer
+        ? input.byteLength
+        : -1;
+    if (inputLength < 34 || inputLength > MAX_LEGACY_V3_BYTES) {
+      throw new MajikEnvelopeError("Legacy MJKMSG V3 binary input has an invalid size");
+    }
+    if (input instanceof Uint8Array && !(input.buffer instanceof ArrayBuffer)) {
+      throw new MajikEnvelopeError("Legacy MJKMSG V3 input must not be backed by shared memory");
+    }
     const bytes = input instanceof Uint8Array
-      ? Uint8Array.from(input)
+      ? (() => {
+          const copy = new Uint8Array(input.byteLength);
+          for (let index = 0; index < input.byteLength; index += 1) copy[index] = input[index]!;
+          return copy;
+        })()
       : input instanceof ArrayBuffer
         ? new Uint8Array(input.slice(0))
         : undefined;
-    if (!bytes || bytes.byteLength < 34 || bytes.byteLength > MAX_LEGACY_V3_BYTES) {
-      throw new MajikEnvelopeError("Legacy MJKMSG V3 binary input has an invalid size");
+    if (!bytes) {
+      throw new MajikEnvelopeError("Legacy MJKMSG V3 binary input must be bytes");
     }
     if (bytes[0] !== 3) {
+      bytes.fill(0);
       throw new MajikEnvelopeError("Legacy MJKMSG reader accepts only V3 binary envelopes");
     }
     const exact = bytes.buffer.slice(
@@ -150,32 +176,33 @@ export class MajikEnvelopeV3 {
    * @throws {MajikEnvelopeError} If the version, fingerprint, payload, or size is invalid.
    */
   static fromJSON(input: MajikEnvelopeV3JSON): MajikEnvelopeV3 {
-    if (!input || typeof input !== "object" || Array.isArray(input)) {
-      throw new MajikEnvelopeError("Legacy MJKMSG V3 JSON input must be an object");
-    }
-    if (input.version !== 3) {
+    const record = snapshotLegacyV3Record(
+      input,
+      "Legacy MJKMSG V3 JSON envelope",
+      ["version", "fingerprint", "payload"],
+      ["plaintext"],
+    );
+    if (record.version !== 3) {
       throw new MajikEnvelopeError("Legacy MJKMSG V3 JSON input must have version 3");
     }
-    if (typeof input.fingerprint !== "string" ||
-        !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(input.fingerprint)) {
-      throw new MajikEnvelopeError("Legacy MJKMSG V3 JSON fingerprint is not canonical Base64");
+    if (record.plaintext !== undefined) {
+      if (
+        typeof record.plaintext !== "string" ||
+        record.plaintext.length > 64 * 1024 * 1024 ||
+        new TextEncoder().encode(record.plaintext).byteLength > 64 * 1024 * 1024
+      ) {
+        throw new MajikEnvelopeError("Legacy MJKMSG V3 plaintext cache exceeds its 64 MiB limit");
+      }
     }
-    let fingerprintBytes: string;
-    try {
-      fingerprintBytes = atob(input.fingerprint);
-    } catch (error) {
-      throw new MajikEnvelopeError("Legacy MJKMSG V3 JSON fingerprint failed Base64 decoding", error);
-    }
-    if (fingerprintBytes.length !== 32 || btoa(fingerprintBytes) !== input.fingerprint) {
-      throw new MajikEnvelopeError("Legacy MJKMSG V3 JSON fingerprint must encode exactly 32 bytes");
-    }
-
-    // Do not pass input.plaintext to the legacy class. This preserves the
-    // encrypted payload while intentionally discarding historical cache data.
+    const fingerprint = normalizeLegacyV3Fingerprint(
+      record.fingerprint,
+      "Legacy MJKMSG V3 JSON fingerprint",
+    );
+    // The legacy class makes a bounded, strict deep snapshot of the payload.
     const legacy = LegacyV3Envelope.fromJSON({
       version: 3,
-      fingerprint: input.fingerprint,
-      payload: input.payload,
+      fingerprint,
+      payload: record.payload as MajikEnvelopeJSON["payload"],
     });
     const binary = new Uint8Array(legacy.toBinary());
     if (binary.byteLength < 34 || binary.byteLength > MAX_LEGACY_V3_BYTES) {
@@ -195,11 +222,11 @@ export class MajikEnvelopeV3 {
     if (typeof value !== "string") {
       throw new MajikEnvelopeError("Legacy MJKMSG V3 scanner input must be a string");
     }
-    const input = value.trim();
     const maxScannerCharacters = PREFIX.length + Math.ceil(MAX_LEGACY_V3_BYTES / 3) * 4;
-    if (input.length > maxScannerCharacters) {
+    if (value.length > maxScannerCharacters) {
       throw new MajikEnvelopeError("Legacy MJKMSG V3 scanner string exceeds the size limit");
     }
+    const input = value.trim();
     if (!input.startsWith(PREFIX)) {
       throw new MajikEnvelopeError("Invalid legacy MJKMSG scanner prefix");
     }

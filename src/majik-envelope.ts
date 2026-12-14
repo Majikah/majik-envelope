@@ -198,8 +198,23 @@ export class MajikEnvelope {
 
   /** Parse exactly one canonical MJKMSG V1 binary envelope. */
   static fromMJKMSG(input: Uint8Array | ArrayBuffer): MajikEnvelope {
+    if (input instanceof Uint8Array && !(input.buffer instanceof ArrayBuffer)) {
+      throw new MajikEnvelopeError("MJKMSG input must not be backed by shared memory");
+    }
+    const inputLength = input instanceof Uint8Array
+      ? input.byteLength
+      : input instanceof ArrayBuffer
+        ? input.byteLength
+        : -1;
+    if (inputLength < 0 || inputLength > MJKMSG_V1_MAX_ENVELOPE_BYTES) {
+      throw new MajikEnvelopeError("MJKMSG input exceeds the V1 envelope size limit");
+    }
     const bytes = input instanceof Uint8Array
-      ? Uint8Array.from(input)
+      ? (() => {
+          const copy = new Uint8Array(input.byteLength);
+          for (let index = 0; index < input.byteLength; index += 1) copy[index] = input[index]!;
+          return copy;
+        })()
       : input instanceof ArrayBuffer
         ? new Uint8Array(input.slice(0))
         : undefined;

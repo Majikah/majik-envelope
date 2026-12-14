@@ -44,17 +44,52 @@ interface ResolvedLimits {
 }
 
 function resolveLimits(limits: DeterministicCborLimits = {}): ResolvedLimits {
-  const resolved = {
-    maxBytes: limits.maxBytes ?? DEFAULT_CBOR_MAX_BYTES,
-    maxDepth: limits.maxDepth ?? DEFAULT_CBOR_MAX_DEPTH,
-    maxItems: limits.maxItems ?? DEFAULT_CBOR_MAX_ITEMS,
-    maxByteStringBytes: limits.maxByteStringBytes ?? DEFAULT_CBOR_MAX_BYTE_STRING_BYTES,
-    maxTextStringBytes: limits.maxTextStringBytes ?? DEFAULT_CBOR_MAX_TEXT_STRING_BYTES,
+  if (!limits || typeof limits !== "object" || Array.isArray(limits)) {
+    throw new TypeError("CBOR limits must be a plain object");
+  }
+  const prototype = Object.getPrototypeOf(limits);
+  if (prototype !== Object.prototype && prototype !== null) {
+    throw new TypeError("CBOR limits must not use a custom prototype");
+  }
+
+  const defaults: ResolvedLimits = {
+    maxBytes: DEFAULT_CBOR_MAX_BYTES,
+    maxDepth: DEFAULT_CBOR_MAX_DEPTH,
+    maxItems: DEFAULT_CBOR_MAX_ITEMS,
+    maxByteStringBytes: DEFAULT_CBOR_MAX_BYTE_STRING_BYTES,
+    maxTextStringBytes: DEFAULT_CBOR_MAX_TEXT_STRING_BYTES,
   };
-  for (const [name, value] of Object.entries(resolved)) {
-    if (!Number.isSafeInteger(value) || value <= 0) {
-      throw new TypeError("CBOR " + name + " must be a positive safe integer");
+  const allowed = new Set(Object.keys(defaults));
+  const values: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+  const keys = Reflect.ownKeys(limits);
+  if (keys.some((key) => typeof key !== "string" || !allowed.has(key))) {
+    throw new TypeError("CBOR limits contain unknown properties");
+  }
+  for (const key of keys as (keyof ResolvedLimits)[]) {
+    const descriptor = Object.getOwnPropertyDescriptor(limits, key);
+    if (
+      !descriptor ||
+      !descriptor.enumerable ||
+      !Object.prototype.hasOwnProperty.call(descriptor, "value")
+    ) {
+      throw new TypeError("CBOR limit " + key + " must be an own data property");
     }
+    values[key] = descriptor.value;
+  }
+
+  const resolved = {} as { -readonly [K in keyof ResolvedLimits]: ResolvedLimits[K] };
+  for (const name of Object.keys(defaults) as (keyof ResolvedLimits)[]) {
+    const value = values[name] === undefined ? defaults[name] : values[name];
+    if (
+      !Number.isSafeInteger(value) ||
+      (value as number) <= 0 ||
+      (value as number) > defaults[name]
+    ) {
+      throw new TypeError(
+        "CBOR " + name + " must be a positive safe integer no greater than " + defaults[name],
+      );
+    }
+    resolved[name] = value as number;
   }
   return resolved;
 }
@@ -92,6 +127,47 @@ function assertWellFormedUtf16(value: string): void {
       throw new TypeError("Text contains an unpaired low surrogate");
     }
   }
+}
+
+function utf8ByteLength(value: string, maximum: number, label: string): number {
+  // Every UTF-16 code unit contributes at least one UTF-8 byte. This cheap
+  // lower bound avoids allocating or scanning arbitrarily long attacker text.
+  if (value.length > maximum) {
+    throw new RangeError(label + " exceeds the configured UTF-8 byte limit");
+  }
+  assertWellFormedUtf16(value);
+  let total = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    const unit = value.charCodeAt(index);
+    if (unit <= 0x7f) total += 1;
+    else if (unit <= 0x7ff) total += 2;
+    else if (unit >= 0xd800 && unit <= 0xdbff) {
+      total += 4;
+      index += 1;
+    } else total += 3;
+    if (total > maximum) {
+      throw new RangeError(label + " exceeds the configured UTF-8 byte limit");
+    }
+  }
+  return total;
+}
+
+function snapshotByteArray(value: unknown, label: string, maximumBytes: number): Uint8Array {
+  if (!(value instanceof Uint8Array)) {
+    throw new TypeError(label + " must be a Uint8Array");
+  }
+  if (!(value.buffer instanceof ArrayBuffer)) {
+    throw new TypeError(label + " must not be backed by shared memory");
+  }
+  const length = value.byteLength;
+  if (length > maximumBytes) {
+    throw new TypeError(label + " exceeds the configured byte limit");
+  }
+  const snapshot = new Uint8Array(length);
+  for (let index = 0; index < length; index += 1) {
+    snapshot[index] = value[index]!;
+  }
+  return snapshot;
 }
 
 function headBytes(major: number, argument: bigint): Uint8Array {
@@ -186,50 +262,94 @@ class CborEncoder {
       return;
     }
     if (typeof value === "string") {
-      assertWellFormedUtf16(value);
+      const byteLength = utf8ByteLength(
+        value,
+        this.limits.maxTextStringBytes,
+        "CBOR text string",
+      );
       const bytes = this.utf8.encode(value);
-      if (bytes.byteLength > this.limits.maxTextStringBytes) {
-        throw new TypeError("CBOR text string exceeds the configured byte limit");
+      if (bytes.byteLength !== byteLength) {
+        throw new TypeError("CBOR text encoder produced an inconsistent byte length");
       }
       this.write(headBytes(3, BigInt(bytes.byteLength)));
       this.write(bytes);
       return;
     }
     if (value instanceof Uint8Array) {
-      if (value.byteLength > this.limits.maxByteStringBytes) {
-        throw new TypeError("CBOR byte string exceeds the configured byte limit");
-      }
-      this.write(headBytes(2, BigInt(value.byteLength)));
-      this.write(value);
+      const bytes = snapshotByteArray(
+        value,
+        "CBOR byte string",
+        this.limits.maxByteStringBytes,
+      );
+      this.write(headBytes(2, BigInt(bytes.byteLength)));
+      this.write(bytes);
       return;
     }
     if (Array.isArray(value)) {
-      if (value.length > this.limits.maxItems - this.items) {
+      if (Object.getPrototypeOf(value) !== Array.prototype) {
+        throw new TypeError("CBOR arrays must use the standard Array prototype");
+      }
+      const length = value.length;
+      if (length > this.limits.maxItems - this.items) {
         throw new TypeError("CBOR array exceeds the remaining item budget");
       }
-      this.write(headBytes(4, BigInt(value.length)));
-      for (const child of value) this.writeValue(child, depth + 1);
+      const keys = Reflect.ownKeys(value);
+      if (keys.length !== length + 1 || !keys.includes("length")) {
+        throw new TypeError("CBOR arrays must be dense and must not have custom properties");
+      }
+      const snapshot: DeterministicCborValue[] = new Array(length);
+      for (let index = 0; index < length; index += 1) {
+        const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+        if (
+          !descriptor ||
+          !descriptor.enumerable ||
+          !Object.prototype.hasOwnProperty.call(descriptor, "value")
+        ) {
+          throw new TypeError("CBOR arrays must not contain sparse or accessor-backed entries");
+        }
+        snapshot[index] = descriptor.value as DeterministicCborValue;
+      }
+      this.write(headBytes(4, BigInt(length)));
+      for (const child of snapshot) this.writeValue(child, depth + 1);
       return;
     }
     if (value instanceof Map) {
-      const entries = Array.from(value.entries());
-      const normalized = entries.map(([key, child]) => ({
-        key: asUnsignedBigInt(key, "CBOR map key"),
-        child,
-      }));
-      normalized.sort((left, right) =>
+      if (Object.getPrototypeOf(value) !== Map.prototype || Reflect.ownKeys(value).length !== 0) {
+        throw new TypeError("CBOR maps must be native Map instances without custom properties");
+      }
+      const sizeGetter = Object.getOwnPropertyDescriptor(Map.prototype, "size")?.get;
+      if (!sizeGetter) throw new TypeError("Native Map size accessor is unavailable");
+      const size = sizeGetter.call(value) as number;
+      const remainingItems = this.limits.maxItems - this.items;
+      if (size > Math.floor(remainingItems / 2)) {
+        throw new TypeError("CBOR map exceeds the remaining item budget");
+      }
+
+      const entries: { key: bigint; child: DeterministicCborValue }[] = [];
+      const iterator = Map.prototype.entries.call(value) as MapIterator<[CborInteger, DeterministicCborValue]>;
+      for (let index = 0; index < size; index += 1) {
+        const next = iterator.next();
+        if (next.done || !next.value) {
+          throw new TypeError("CBOR map changed while being snapshotted");
+        }
+        entries.push({
+          key: asUnsignedBigInt(next.value[0], "CBOR map key"),
+          child: next.value[1],
+        });
+      }
+      if (!iterator.next().done) {
+        throw new TypeError("CBOR map changed while being snapshotted");
+      }
+      entries.sort((left, right) =>
         left.key < right.key ? -1 : left.key > right.key ? 1 : 0,
       );
-      for (let index = 1; index < normalized.length; index += 1) {
-        if (normalized[index - 1]!.key === normalized[index]!.key) {
+      for (let index = 1; index < entries.length; index += 1) {
+        if (entries[index - 1]!.key === entries[index]!.key) {
           throw new TypeError("CBOR map contains duplicate keys");
         }
       }
-      if (normalized.length * 2 > this.limits.maxItems - this.items) {
-        throw new TypeError("CBOR map exceeds the remaining item budget");
-      }
-      this.write(headBytes(5, BigInt(normalized.length)));
-      for (const entry of normalized) {
+      this.write(headBytes(5, BigInt(entries.length)));
+      for (const entry of entries) {
         this.countItem();
         this.write(headBytes(0, entry.key));
         this.writeValue(entry.child, depth + 1);
@@ -423,7 +543,15 @@ export function decodeDeterministicCbor(
 ): DeterministicCborValue {
   try {
     if (!(bytes instanceof Uint8Array)) throw new TypeError("CBOR input must be a Uint8Array");
-    return new CborDecoder(bytes, resolveLimits(limits)).decode();
+    const resolved = resolveLimits(limits);
+    if (!(bytes.buffer instanceof ArrayBuffer)) {
+      throw new TypeError("CBOR input must not be backed by shared memory");
+    }
+    if (bytes.byteLength > resolved.maxBytes) {
+      throw new TypeError("CBOR payload exceeds the configured byte limit");
+    }
+    const snapshot = snapshotByteArray(bytes, "CBOR input", resolved.maxBytes);
+    return new CborDecoder(snapshot, resolved).decode();
   } catch (error) {
     if (error instanceof MajikEnvelopeError) throw error;
     throw new MajikEnvelopeError(
