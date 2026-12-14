@@ -5,7 +5,9 @@ import {
 import { AES_256_GCM_HANDLER } from "./aes-256-gcm.js";
 import type { EncryptionHandler } from "./handler.js";
 
+/** Immutable registry of AEAD implementations approved for envelope use. */
 export class EncryptionHandlerRegistry extends ImmutableHandlerRegistry<EncryptionHandler> {
+  /** Validate AEAD identifiers, metadata, and operation functions. */
   constructor(handlers: readonly EncryptionHandler[]) {
     for (const handler of handlers) {
       if (!handler || typeof handler !== "object") {
@@ -30,5 +32,6 @@ export class EncryptionHandlerRegistry extends ImmutableHandlerRegistry<Encrypti
     super(handlers, (handler) => handler.id, "encryption");
   }
 }
+/** Built-in authenticated-encryption handler registry. */
 export const ENCRYPTION_HANDLER_REGISTRY =
   new EncryptionHandlerRegistry([AES_256_GCM_HANDLER]);
