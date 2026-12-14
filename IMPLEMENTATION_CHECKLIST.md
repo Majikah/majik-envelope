@@ -12,8 +12,8 @@ This checklist is the execution tracker for [MASTERPLAN.md](./MASTERPLAN.md). Ch
 - [x] Define the draft V1 CBOR schema and cryptographic transcript boundaries.
 - [x] Document the target source organization and PR sequence.
 - [x] Add the reusable pull-request template.
-- [ ] Review and freeze V1 wire semantics.
-- [ ] Agree final implementation resource limits and validation rules.
+- [x] Review and freeze V1 wire semantics.
+- [x] Agree final implementation resource limits and validation rules.
 
 ## PR 2 — Majik Key integration and primitive handlers
 
@@ -48,15 +48,15 @@ This checklist is the execution tracker for [MASTERPLAN.md](./MASTERPLAN.md). Ch
 
 ## PR 4 — CBOR and V1 wire implementation
 
-- [ ] Implement deterministic CBOR encoding and strict decoding.
-- [ ] Reject non-canonical encoding, duplicate keys, indefinite-length items, and unsupported value types.
-- [ ] Implement the closed V1 top-level map and recipient/content sub-schemas.
-- [ ] Enforce metadata, recipient, content, and text-length limits before allocation.
-- [ ] Implement KEM public-key fingerprint calculation.
-- [ ] Implement domain-separated V1 transcript construction.
-- [ ] Implement recipient-wrapper AAD and content AAD.
-- [ ] Add frozen wire vectors and malformed-input vectors.
-- [ ] Verify that CBOR bytes round-trip identically across implementations.
+- [x] Implement deterministic CBOR encoding and strict decoding.
+- [x] Reject non-canonical encoding, duplicate keys, indefinite-length items, and unsupported value types.
+- [x] Implement the closed V1 top-level map and recipient/content sub-schemas.
+- [x] Enforce metadata, recipient, content, and text-length limits before copying large payload buffers.
+- [x] Implement KEM public-key fingerprint calculation.
+- [x] Implement domain-separated V1 transcript construction.
+- [x] Implement recipient-wrapper AAD and content AAD.
+- [x] Add frozen wire vectors and malformed-input vectors.
+- [ ] Verify that CBOR bytes round-trip identically across independent implementations.
 
 ## PR 5 — Encryption and distribution
 
@@ -106,5 +106,5 @@ This checklist is the execution tracker for [MASTERPLAN.md](./MASTERPLAN.md). Ch
 - [ ] Browser-compatible core imports do not depend on Node-only modules.
 - [ ] No plaintext or secret keys are serialized, logged, or included in error messages.
 - [x] Resource limits and decompression-bomb protections are tested (V1 Zstandard 64 MiB ceilings, authenticated output length, and expansion-ratio guard).
-- [ ] All protocol and algorithm selection failures are fail-closed.
-- [ ] Documentation matches the implemented API and wire behavior.
+- [x] Protocol version, suite, and handler selection fail closed with no downgrade or fallback.
+- [x] Wire specification, implementation tracker, and security review match the wire-layer implementation.

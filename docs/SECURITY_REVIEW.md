@@ -1,7 +1,7 @@
 # Majik Envelope Security Review
 
 **Status:** Initial threat model and review checklist  
-**V1 status:** Design draft; not independently reviewed or production-approved
+**V1 status:** Wire profile frozen for implementation; wire-layer checks are being validated. Not independently reviewed or production-approved.
 
 This document records the security properties, assumptions, known limitations, and review work required before MJKMSG V1 can be described as production-ready.
 
@@ -100,7 +100,13 @@ Before V1 writer enablement, review:
 - Ensure logs and errors do not include plaintext or secret material.
 - Use independent security review before production claims.
 
-## 7. Release language
+## 7. Current implementation boundary
+
+The V1 wire layer implements deterministic-CBOR encoding/decoding, closed-schema validation, suite and primitive-size checks, KEM public-key fingerprints, and domain-separated KDF/AAD transcript encodings.
+
+It does not yet implement the complete encryption/decryption writer, recipient-key normalization, or the public facade. Those belong to subsequent implementation stages. Passing wire-layer tests is not evidence of end-to-end cryptographic security and does not constitute an independent security review.
+
+## 8. Release language
 
 Do not claim that the protocol is quantum-proof, unbreakable, forward-secret, sender-authenticated, or replay-proof unless a specific, independently reviewed mechanism supports that claim.
 

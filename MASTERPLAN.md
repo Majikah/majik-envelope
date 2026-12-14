@@ -1,6 +1,6 @@
 # Majik Envelope Modernization Masterplan
 
-**Status:** Approved direction; implementation work begins after the V1 wire specification is reviewed and frozen.  
+**Status:** MJKMSG V1 wire profile frozen for implementation.  
 **Target package release:** 1.0.0  
 **Current package baseline:** 0.3.0  
 **Primary reference architecture:** [Majik File](https://github.com/Majikah/majik-file)
@@ -69,9 +69,7 @@ The sender is not implicitly a recipient. The caller must include the sender in 
 
 ### Initial suite
 
-The first reviewed suite is planned to use ML-KEM-768, HKDF-SHA-256, AES-256-GCM, and SHA-256. Zstandard is an optional registered compression codec, not a reason to create a separate protocol version.
-
-The suite identifier and wire semantics are defined in the V1 specification documents and must be frozen before implementation.
+The frozen initial suite uses ML-KEM-768, HKDF-SHA-256, AES-256-GCM, and SHA-256. Zstandard is an optional registered compression codec, not a reason to create a separate protocol version. See [MJKMSG V1 Wire Specification](./docs/MJKMSG_V1_WIRE_SPEC.md) for the exact suite identifier, CBOR schema, transcript domains, and resource ceilings.
 
 ## 5. Implementation sequence
 
