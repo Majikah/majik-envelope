@@ -761,7 +761,11 @@ export async function encryptMJKMSGV1PerRecipient(
     if (prepared?.ownedCompressedBytes) secureFillMany(prepared.bytes);
     secureFillMany(input.plaintext);
     for (const recipient of recipients) {
-      secureFillMany(recipient.kemPublicKey, recipient.kemKeyFingerprint);
+      secureFillMany(
+        recipient.kemPublicKey,
+        recipient.kemKeyFingerprint,
+        recipient.keyAgreementPublicKey,
+      );
     }
   }
 }
