@@ -38,6 +38,10 @@ const MAX_PAYLOAD_BYTES = 12_288; // decoded binary
  * MessageEnvelope
  * ------------------------------- */
 
+/**
+ * @deprecated Low-level legacy binary inspection wrapper. Use parseMJKMSG(),
+ * parseMJKMSGString(), and the returned version-specific envelope adapter.
+ */
 export class MessageEnvelope {
   /** Raw decoded encrypted payload */
   readonly encryptedBlob: ArrayBuffer;
@@ -45,6 +49,7 @@ export class MessageEnvelope {
   static readonly PREFIX = ENVELOPE_PREFIX;
   static readonly DEFAULT_FINGERPRINT_LENGTH = 32;
 
+  /** Wrap an existing legacy binary blob without parsing or authenticating it. */
   constructor(blob: ArrayBuffer) {
     this.encryptedBlob = blob;
   }
@@ -54,6 +59,7 @@ export class MessageEnvelope {
   }
 
   /** Quick validation without throwing */
+  /** Parse a legacy scanner candidate without throwing to the caller. */
   static tryFromString(raw: unknown): {
     envelope?: MessageEnvelope;
     error?: MessageEnvelopeError;
@@ -65,6 +71,7 @@ export class MessageEnvelope {
     }
   }
 
+  /** Return whether a string has the historical scanner prefix and bounded shape. */
   static isEnvelopeCandidate(input: unknown): boolean {
     return (
       typeof input === "string" &&
@@ -77,6 +84,7 @@ export class MessageEnvelope {
    * Get the envelope version byte.
    * Returns 1, 2, or 3 (v3 = post-quantum ML-KEM).
    */
+  /** Read the first legacy protocol version byte. */
   getVersion(): number {
     const view = new Uint8Array(this.encryptedBlob);
     if (view.length < 1) {
@@ -92,6 +100,7 @@ export class MessageEnvelope {
    * Factory
    * ------------------------------- */
 
+  /** Decode a historical scanner string into a raw binary wrapper. */
   static fromMatchedString(raw: unknown): MessageEnvelope {
     if (typeof raw !== "string") {
       throw new MessageEnvelopeError(
@@ -153,6 +162,7 @@ export class MessageEnvelope {
    * Extract Fingerprint
    * ------------------------------- */
 
+  /** Extract the fixed-length Base64 fingerprint from a legacy V3 binary header. */
   extractFingerprint(
     fingerprintLength = MessageEnvelope.DEFAULT_FINGERPRINT_LENGTH,
   ): string {
@@ -185,6 +195,7 @@ export class MessageEnvelope {
    * Type discrimination (v1 vs v2 vs v3) is done by the caller using
    * type guards from types.ts.
    */
+  /** Parse the historical JSON payload; this operation is structural, not authentication. */
   extractEncryptedPayload(): EnvelopePayload {
     const view = new Uint8Array(this.encryptedBlob);
     const versionLength = 1;
