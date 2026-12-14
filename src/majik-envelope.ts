@@ -149,7 +149,6 @@ export class MajikEnvelope {
     return Object.freeze(envelopes.map((envelope) => new MajikEnvelope(envelope)));
   }
 
-  /** Decrypt this envelope for the matching normalized local identity. */
   /**
    * Authenticate and decrypt the content for the matching local recipient.
    * @param recipient - Identity fields and private KEM key from the same validated account.
@@ -164,7 +163,6 @@ export class MajikEnvelope {
     return decryptMJKMSGV1(options);
   }
 
-  /** Decrypt as UTF-8 only when the authenticated content descriptor says utf-8. */
   /**
    * Authenticate, decrypt, and strictly decode UTF-8 content.
    * @param recipient - Identity fields and private KEM key from the same validated account.
@@ -190,7 +188,6 @@ export class MajikEnvelope {
     return encodeMJKMSGV1Envelope(this.#envelope);
   }
 
-  /** Serialize the exact same canonical MJKMSG bytes as a scanner string. */
   /**
    * Encode the exact native MJKMSG bytes as the canonical scanner representation.
    * @returns The MJKMSG prefix followed by standard padded Base64.
@@ -210,7 +207,6 @@ export class MajikEnvelope {
     return new MajikEnvelope(decodeMJKMSGV1Envelope(bytes));
   }
 
-  /** Parse a V1 scanner string. Legacy V3 dispatch is provided by parseMJKMSGString(). */
   /**
    * Parse a V1 scanner representation into a validated envelope.
    * @param input - A canonical MJKMSG scanner string containing V1 bytes.
@@ -226,7 +222,6 @@ export class MajikEnvelope {
     }
   }
 
-  /** Safe public metadata summary; does not include plaintext or private material. */
   /**
    * Return public structural metadata without authenticating ciphertext.
    * The returned summary deliberately reports authenticated=false.
