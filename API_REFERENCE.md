@@ -25,7 +25,7 @@ See [MJKMSG_SPEC.md](./MJKMSG_SPEC.md) for the normative wire format and [SECURI
 npm install @majikah/majik-envelope
 ~~~
 
-The encryption, parsing, hash, and protocol APIs are browser-compatible and operate on Web Platform byte/text primitives. The command-line executable is Node.js-only and is deliberately separated under the package's CLI entry point. Majik Key is a direct runtime dependency for key identifiers and ML-KEM primitives.
+The encryption, parsing, hash, and protocol APIs are browser-compatible and operate on Web Platform byte/text primitives. The command-line executable is Node.js-only and is deliberately separated under the package's CLI entry point. Majik Key is a direct runtime dependency for key identifiers, ML-KEM keypairs, and X25519 key agreement.
 
 Use Node.js 20 or later for the CLI. The package CI currently validates Node.js 20 and 22.
 
@@ -98,8 +98,9 @@ Describes one recipient's public material:
 | identityFingerprint | string | Existing Majik Key account fingerprint. |
 | identityPublicKey | string | Canonical public identity/address string associated with the account. |
 | kemPublicKey | Uint8Array | Raw public key for the KEM selected by the envelope's suite. Every recipient in one envelope uses that same KEM. |
+| keyAgreementPublicKey | Uint8Array | The recipient's raw 32-byte X25519 public key. It is combined with a fresh ephemeral X25519 exchange and the KEM secret. |
 
-The higher-level application must ensure the identity strings and KEM public key belong to the same trusted account. The envelope core binds these values into its transcripts; it does not independently establish real-world identity ownership.
+The higher-level application must ensure the identity strings, selected KEM public key, and X25519 public key belong to the same trusted account. The envelope core binds these values into its transcripts; it does not independently establish real-world identity ownership.
 
 ### MJKMSGV1RecipientPrivateKey
 
@@ -108,8 +109,9 @@ Extends MJKMSGV1RecipientPublicKey with:
 | Field | Type | Meaning |
 |---|---|---|
 | kemSecretKey | Uint8Array | Matching private KEM key; must be available only after the account is unlocked. |
+| keyAgreementSecretKey | Uint8Array | Matching 32-byte X25519 private key; must be available only after the same account is unlocked. |
 
-Obtain the public and private fields from the same validated Majik Key account. Do not mix public identity metadata from one account with secret key material from another.
+Obtain all public and private fields from the same validated Majik Key account. Do not mix identity metadata, a KEM key, or X25519 material from different accounts.
 
 ### MJKMSGV1EncryptOptions
 
@@ -121,43 +123,55 @@ Obtain the public and private fields from the same validated Majik Key account. 
 | contentType | string | application/octet-stream. |
 | contentEncoding | opaque or utf-8 | opaque. |
 | compression | false or MJKMSGV1CompressionOptions | false; compression is opt-in. |
-| suiteId | CryptoSuiteId | Defaults to `MJKMSG_V1_DEFAULT_SUITE.id`. Must identify a suite in the resolved registry. |
+| kemKeyId | KeyId | Defaults to `KeyId.ML_KEM_768`. Supports ML-KEM-512, ML-KEM-768, or ML-KEM-1024; the recipient accounts must contain that KEM keypair. |
+| suiteId | CryptoSuiteId | Defaults to the approved suite matching `kemKeyId` (or the ML-KEM-768 default). If supplied with `kemKeyId`, both must agree. |
 | suites | CryptoSuiteRegistry | Defaults to `MJKMSG_V1_CRYPTO_SUITE_REGISTRY`. Supplies approved suite definitions; it does not dynamically install primitive handlers. |
 
 For UTF-8 text, encode the string using `TextEncoder` and set `contentEncoding` to `utf-8`. For data that the application has already compressed, do not request another compression pass.
 
-### Selecting the V1 suite
+### Selecting the V1 KEM profile
 
-The suite is an envelope-wide cryptographic profile, not a collection of independent per-recipient options. The `suiteId` is serialized into the envelope and participates in the authenticated protocol context. Every recipient must use key material compatible with the KEM named by that suite.
+The suite is an envelope-wide cryptographic profile, not a collection of independent per-recipient options. Every recipient in one envelope uses the same selected KEM and X25519 key agreement. The default is ML-KEM-768 + X25519.
 
-In the stock 1.0.0 package, `MJKMSG_V1_CRYPTO_SUITE_REGISTRY` contains only `MJKMSG_V1_DEFAULT_SUITE`:
+The stock 1.0.0 package includes three approved V1 profiles:
 
-| Component | Current built-in implementation |
-|---|---|
-| KEM | `KeyId.ML_KEM_768` |
-| KDF | HKDF-SHA-256 |
-| AEAD | AES-256-GCM |
-| Hash | SHA-256 |
-| Compression | Zstandard, optional |
+| KEM profile | Majik Key identifier | KEM public key | KEM secret key | Encapsulation |
+|---|---|---:|---:|---:|
+| ML-KEM-512 + X25519 | `KeyId.ML_KEM_512` | 800 bytes | 1,632 bytes | 768 bytes |
+| ML-KEM-768 + X25519 (default) | `KeyId.ML_KEM_768` | 1,184 bytes | 2,400 bytes | 1,088 bytes |
+| ML-KEM-1024 + X25519 | `KeyId.ML_KEM_1024` | 1,568 bytes | 3,168 bytes | 1,568 bytes |
 
-You can make the default explicit, although omitting both fields has the same effect:
+All three profiles use HKDF-SHA-256, AES-256-GCM, and SHA-256. AES-256-GCM is fixed in this release; no per-message AEAD selection is exposed. The X25519 shared secret and selected ML-KEM shared secret are combined as HKDF input key material. A fresh ephemeral X25519 public key and both key-agreement public keys are bound into the authenticated recipient transcripts.
+
+Select a different KEM by setting `kemKeyId`:
 
 ~~~ts
-import {
-  MajikEnvelope,
-  MJKMSG_V1_DEFAULT_SUITE,
-  MJKMSG_V1_CRYPTO_SUITE_REGISTRY,
-} from "@majikah/majik-envelope";
+import { KeyId, MajikKey } from "@majikah/majik-key";
+import { MajikEnvelope } from "@majikah/majik-envelope";
+
+const recipient = await MajikKey.fromJSON(recipientAccountJson);
+
+// ML-KEM-1024 is optional in Majik Key accounts. Ensure this keypair
+// was provisioned when the account was created or added before encrypting.
+if (!recipient.hasKey(KeyId.ML_KEM_1024)) {
+  throw new Error("Recipient account needs an ML-KEM-1024 keypair.");
+}
 
 const envelope = await MajikEnvelope.encrypt({
-  recipients,
+  recipients: [{
+    identityFingerprint: recipient.fingerprint,
+    identityPublicKey: recipient.publicKeyBase64,
+    kemPublicKey: recipient.getPublicKey(KeyId.ML_KEM_1024),
+    keyAgreementPublicKey: recipient.getPublicKey(KeyId.X25519),
+  }],
   plaintext,
-  suiteId: MJKMSG_V1_DEFAULT_SUITE.id,
-  suites: MJKMSG_V1_CRYPTO_SUITE_REGISTRY,
+  kemKeyId: KeyId.ML_KEM_1024,
 });
 ~~~
 
-This example selects the shipped profile; it does not switch to another KEM or AEAD. Use the custom-suite workflow in Section 6 when maintaining a build with additional handlers.
+A new Majik Key account can provision an additional KEM keypair in its create options, for example `keys: [KeyId.ML_KEM_1024]`. Existing accounts can add supported keys with Majik Key's key-management API. The core rejects missing or size-incompatible keys; it never silently falls back to ML-KEM-768.
+
+For decryption, the receiver does not need to select the KEM again. The envelope's registered suite identifies it. Provide the corresponding KEM and X25519 public/private fields from the same unlocked Majik Key account. Unknown or unapproved suite identifiers are rejected.
 
 ### MJKMSGV1CompressionOptions
 
@@ -178,7 +192,7 @@ The protocol/v1 exports are available from the package root for advanced tooling
 
 - **MJKMSGV1Envelope** — validated logical representation of the closed V1 envelope schema.
 - **MJKMSGV1Identity** — identity fingerprint and public identity string.
-- **MJKMSGV1Recipient** — identity, KEM KeyId, KEM public-key fingerprint, encapsulation, and CEK wrapper.
+- **MJKMSGV1Recipient** — identity, selected KEM KeyId, KEM public-key fingerprint, KEM encapsulation, static X25519 public key, ephemeral X25519 public key, and CEK wrapper.
 - **MJKMSGV1CekWrapper** — wrapping AEAD algorithm, nonce, and wrapped CEK ciphertext.
 - **MJKMSGV1ContentDescriptor** — content type, content encoding, and optional compression descriptor.
 - **MJKMSGV1EncryptedPayload** — content nonce and ciphertext.
@@ -233,37 +247,40 @@ The root API re-exports the built-in handler contracts and immutable registries.
 
 | Area | Main public exports |
 |---|---|
-| KEM | KEMHandler, KEMHandlerSizes, KEMEncapsulateInput, KEMDecapsulateInput, KEMEncapsulationResult, ML_KEM_768_HANDLER, KEMHandlerRegistry, KEM_HANDLER_REGISTRY, ML-KEM-768 size constants. |
+| KEM | KEMHandler, KEMHandlerSizes, KEMEncapsulateInput, KEMDecapsulateInput, KEMEncapsulationResult, ML_KEM_512_HANDLER, ML_KEM_768_HANDLER, ML_KEM_1024_HANDLER, KEMHandlerRegistry, KEM_HANDLER_REGISTRY, ML-KEM size constants. |
 | AEAD | EncryptionHandler, EncryptionInput, DecryptionInput, EncryptionHandlerSizes, EncryptionAlgorithmId, AES_256_GCM_HANDLER, EncryptionHandlerRegistry, ENCRYPTION_HANDLER_REGISTRY. |
 | KDF | KeyDerivationHandler, KeyDerivationInput, KDFAlgorithmId, HKDF_SHA256_HANDLER, KeyDerivationHandlerRegistry, KEY_DERIVATION_HANDLER_REGISTRY. |
 | Hash | MajikHash, MajikHashWriter, MajikHashHandler, HashHandler, IncrementalHasher, HashValidator, HashHandlerRegistry, HASH_HANDLER_REGISTRY, HASH_ALGORITHM_ID. |
 | Compression | CompressionCodec, CompressionDecompressionOptions, CompressionCodecRegistry, ZSTD_CODEC, COMPRESSION_CODEC_REGISTRY. |
-| Suites | CryptoSuiteId, CryptoSuiteV1, CryptoSuiteRegistry, MJKMSG_V1_DEFAULT_SUITE, MJKMSG_V1_CRYPTO_SUITE_REGISTRY. |
+| Suites | CryptoSuiteId, CryptoSuiteV1, CryptoSuiteRegistry, MJKMSG_V1_ML_KEM_512_SUITE, MJKMSG_V1_DEFAULT_SUITE, MJKMSG_V1_ML_KEM_1024_SUITE, MJKMSG_V1_CRYPTO_SUITE_REGISTRY, getMJKMSGV1SuiteForKem(). |
 | Transcripts | V1 KEM fingerprint, recipient wrap-key info, recipient wrapper AAD, and content AAD encoders. |
 
 Registries are immutable. The built-in V1 suite authorizes only its declared combination; the presence of a primitive in a registry does not authorize arbitrary algorithm negotiation or substitution.
 
 ### Current 1.0.0 support boundary
 
-The stock package provides the following built-in primitive handlers and the default V1 suite:
+The stock package ships the following handlers and approved V1 profiles:
 
-| Area | Built-in handlers | Used by the default V1 suite |
+| Area | Built-in support | Default |
 |---|---|---|
-| KEM | ML-KEM-768 only | ML-KEM-768 |
+| KEM | ML-KEM-512, ML-KEM-768, ML-KEM-1024 | ML-KEM-768 |
+| Key agreement | X25519 | X25519 |
 | AEAD | AES-256-GCM only | AES-256-GCM |
-| KDF | HKDF-SHA-256 only | HKDF-SHA-256 |
+| KDF | HKDF-SHA-256 | HKDF-SHA-256 |
 | Hash | SHA-256, SHA-384, SHA-512, SHA3-256, SHA3-512 | SHA-256 |
-| Compression | Zstandard | Optional Zstandard |
+| Compression | Zstandard | Disabled unless requested |
 
-This distinction matters: a primitive can be available in a handler registry without appearing in the default suite. The hash registry already includes several algorithms, but the stock default V1 suite selects SHA-256. The KEM registry contains only ML-KEM-768, and the AEAD registry contains only AES-256-GCM.
+The KEM registry contains handlers for the three stable ML-KEM parameter sets implemented by the compatible Majik Key release. The X25519 key-agreement component is currently fixed for all built-in profiles. The AEAD registry contains AES-256-GCM only, and the built-in V1 suite profiles all select it.
 
-The public `suiteId`, `suites`, `CryptoSuiteRegistry`, and handler interfaces provide a profile model. They do **not** make missing KEM or AEAD implementations dynamically pluggable. V1 resolves primitive implementations from the package's exported immutable primitive registries.
+The selected KEM is declared by `kemKeyId` and encoded into the suite ID. Every recipient in an envelope must provide a public key for that same KEM and an X25519 public key. During decryption the local account must provide both corresponding private keys. ML-KEM-512 and ML-KEM-1024 are optional keys in Majik Key accounts; ML-KEM-768 and X25519 are in the core key set.
+
+Other hash handlers remain available for advanced low-level custom-suite use, but the high-level facade and CLI use the approved built-in profiles. This release does not expose AEAD selection or arbitrary runtime KEM-handler plug-ins. A new KEM beyond the three listed above would require a handler, a reviewed suite profile, and interoperability tests in a maintained package build.
 
 ### Using a different built-in hash with the low-level API
 
-A different hash can be selected without adding a new handler because SHA-384, SHA-512, SHA3-256, and SHA3-512 are already present in `HASH_HANDLER_REGISTRY`. The following example creates a distinct suite using SHA-384 while retaining the built-in ML-KEM-768, HKDF-SHA-256, and AES-256-GCM handlers.
+A different hash can be selected without adding a new handler because SHA-384, SHA-512, SHA3-256, and SHA3-512 are already present in `HASH_HANDLER_REGISTRY`. The following advanced example creates a distinct suite using SHA-384 while retaining the default ML-KEM-768 + X25519, HKDF-SHA-256, and AES-256-GCM profile.
 
-This is an advanced low-level workflow. The high-level `MajikEnvelope` facade and `parseMJKMSG*` dispatch helpers use the package's built-in default suite registry. An application-created registry is not automatically used by those facade/parser methods. Use the low-level encode/decode/encrypt/decrypt functions with the same registry at both ends:
+The high-level `MajikEnvelope` facade and `parseMJKMSG*` dispatch helpers use the package's built-in default suite registry. An application-created registry is not automatically used by those facade/parser methods. Use the low-level encode/decode/encrypt/decrypt functions with the same registry at both ends:
 
 ~~~ts
 import { KeyId, MajikKey } from "@majikah/majik-key";
@@ -278,18 +295,21 @@ import {
   HASH_HANDLER_REGISTRY,
   KEM_HANDLER_REGISTRY,
   KEY_DERIVATION_HANDLER_REGISTRY,
-  MJKMSG_V1_DEFAULT_SUITE,
+  MJKMSG_V1_CRYPTO_SUITE_REGISTRY,
 } from "@majikah/majik-envelope";
 import type { CryptoSuiteV1 } from "@majikah/majik-envelope";
 
+const defaultSuite = MJKMSG_V1_CRYPTO_SUITE_REGISTRY.require(
+  "suite:mjkmsg-v1-ml-kem-768-x25519-hkdf-sha256-aes-256-gcm-sha-256-v1",
+);
 const sha384Suite: CryptoSuiteV1 = {
-  ...MJKMSG_V1_DEFAULT_SUITE,
-  id: "suite:mjkmsg-v1-ml-kem-768-hkdf-sha256-aes-256-gcm-sha-384-v1",
+  ...defaultSuite,
+  id: "suite:mjkmsg-v1-ml-kem-768-x25519-hkdf-sha256-aes-256-gcm-sha-384-v1",
   hash: HASH_ALGORITHM_ID.SHA_384,
 };
 
 const suites = new CryptoSuiteRegistry(
-  [MJKMSG_V1_DEFAULT_SUITE, sha384Suite],
+  [...MJKMSG_V1_CRYPTO_SUITE_REGISTRY.list(), sha384Suite],
   {
     kems: KEM_HANDLER_REGISTRY,
     encryptions: ENCRYPTION_HANDLER_REGISTRY,
@@ -304,6 +324,7 @@ const recipientPublic = {
   identityFingerprint: recipient.fingerprint,
   identityPublicKey: recipient.publicKeyBase64,
   kemPublicKey: recipient.getPublicKey(KeyId.ML_KEM_768),
+  keyAgreementPublicKey: recipient.getPublicKey(KeyId.X25519),
 };
 
 const messageBytes = new TextEncoder().encode("Hello using the SHA-384 suite.");
@@ -322,79 +343,20 @@ try {
     recipient: {
       ...recipientPublic,
       kemSecretKey: recipient.getPrivateKey(KeyId.ML_KEM_768),
+      keyAgreementSecretKey: recipient.getPrivateKey(KeyId.X25519),
     },
     suites,
   });
-
-  // Consume the authenticated bytes, then clear them when no longer needed.
   plaintext.fill(0);
 } finally {
   recipient.lock();
   messageBytes.fill(0);
   encoded.fill(0);
 }
+
 ~~~
 
-The same registry and suite definition must be used for encryption, decoding/validation, and decryption. The recipient KEM key remains ML-KEM-768 in this example; only the hash component changes. Never reuse a suite ID for a different algorithm tuple.
-
-### Adding a different AEAD or KEM in a maintained build
-
-The stock 1.0.0 package does not contain an alternate AEAD or KEM handler. To use one, maintain a package build that includes the implementation:
-
-1. **Implement the handler.** An AEAD must satisfy `EncryptionHandler`; a KEM must satisfy `KEMHandler`. A KEM identifier must be a real, implemented KEM `KeyId` known to the compatible `@majikah/majik-key` version. The KEM registry checks Majik Key's purpose, implementation status, maturity status, declared key/encapsulation/shared-secret sizes, and operation functions.
-2. **Add it to the package's primitive registry.** Include the handler when constructing the package's immutable `ENCRYPTION_HANDLER_REGISTRY` or `KEM_HANDLER_REGISTRY`. Add any new KDF or hash handler to its corresponding registry too. A separate registry created only by application code is insufficient for a new AEAD or KEM because V1 resolves these primitive implementations from the package's exported registries.
-3. **Define and register a new suite.** Add a `CryptoSuiteV1` with the exact KEM, KDF, AEAD, hash, and permitted compression identifiers. Use a new, stable `suite:` ID; never change the algorithms behind an existing suite ID. Include the suite in `MJKMSG_V1_CRYPTO_SUITE_REGISTRY` in `src/core/crypto/suites/default.ts`.
-4. **Keep the high-level API registry in sync.** The `MajikEnvelope` constructor, its decrypt path, and the package dispatch parsers use the package's default suite registry. Including the custom suite there is required for high-level `MajikEnvelope` round trips and default parsing. A one-off registry passed only to `encrypt()` is not sufficient.
-5. **Provision matching recipient keys.** For a different KEM, each recipient account must contain a keypair for that KEM's Majik Key `KeyId`. Supply its public key for encryption and the matching public and private key bytes for decryption. Do not relabel ML-KEM-768 bytes as another algorithm's key.
-6. **Test interoperability and security.** Validate key sizes, encapsulation/decapsulation, transcript and AAD binding, deterministic wire encoding, wrong-key behavior, tampering, and cross-implementation decryption before distributing the new suite.
-
-For an AEAD-only change, retain the existing KEM key ID and KEM key material, but add the alternate AEAD handler and a suite that selects it. For a KEM change, use an implemented Majik Key KEM `KeyId`, add its handler to the package KEM registry, and ensure every recipient account has the matching keypair. The suite applies to the whole envelope; recipients cannot mix KEMs within one envelope.
-
-After the maintained build includes the new handler(s) and the suite in its default registry, application code selects the suite by ID:
-
-~~~ts
-import { KeyId, MajikKey } from "@majikah/majik-key";
-import {
-  MajikEnvelope,
-  MJKMSG_V1_CRYPTO_SUITE_REGISTRY,
-} from "@majikah/majik-envelope";
-
-// Export this stable identifier from your maintained package build.
-const CUSTOM_SUITE_ID = "suite:your-reviewed-kem-and-aead-profile-v1";
-
-const recipient = await MajikKey.fromJSON(recipientAccountJson);
-const kemKeyId = YOUR_MAJIK_KEY_KEM_KEY_ID; // KeyId exported by your Majik Key build
-
-const envelope = await MajikEnvelope.encrypt({
-  recipients: [{
-    identityFingerprint: recipient.fingerprint,
-    identityPublicKey: recipient.publicKeyBase64,
-    kemPublicKey: recipient.getPublicKey(kemKeyId),
-  }],
-  plaintext,
-  suiteId: CUSTOM_SUITE_ID,
-  suites: MJKMSG_V1_CRYPTO_SUITE_REGISTRY,
-});
-
-const nativeBytes = envelope.toMJKMSG();
-
-await recipient.unlock(passphrase);
-try {
-  const parsed = MajikEnvelope.fromMJKMSG(nativeBytes);
-  const recovered = await parsed.decrypt({
-    identityFingerprint: recipient.fingerprint,
-    identityPublicKey: recipient.publicKeyBase64,
-    kemPublicKey: recipient.getPublicKey(kemKeyId),
-    kemSecretKey: recipient.getPrivateKey(kemKeyId),
-  });
-  recovered.fill(0);
-} finally {
-  recipient.lock();
-  nativeBytes.fill(0);
-}
-~~~
-
-This maintained-build procedure is not a runtime plug-in workflow supported by the unmodified npm package.
+The same registry and suite definition must be used for encryption, decoding/validation, and decryption. The stock high-level facade/parser uses only the built-in suite registry; an application-created hash suite is an advanced low-level workflow. AES-256-GCM remains fixed in the stock encryption registry.
 ### MajikHash
 
 MajikHash is an immutable digest value object. It supports one-shot and incremental hashing, defensive byte access, algorithm-aware equality, and explicit serialization.
