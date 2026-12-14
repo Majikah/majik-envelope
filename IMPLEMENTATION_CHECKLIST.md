@@ -17,19 +17,19 @@ This checklist is the execution tracker for [MASTERPLAN.md](./MASTERPLAN.md). Ch
 
 ## PR 2 — Majik Key integration and primitive handlers
 
-- [ ] Move @majikah/majik-key into runtime dependencies.
-- [ ] Remove direct @noble/post-quantum ML-KEM use from the envelope package.
-- [ ] Add shared handler types and byte-length validation helpers.
-- [ ] Add the immutable handler-registry base.
-- [ ] Implement KEMHandler and KEMHandlerRegistry.
-- [ ] Implement the ML-KEM-768 adapter using Majik Key primitives.
-- [ ] Validate KeyId purpose, implementation status, and maturity against KEY_ALGORITHMS.
-- [ ] Implement EncryptionHandler and EncryptionHandlerRegistry.
-- [ ] Implement AES-256-GCM with mandatory AAD.
-- [ ] Implement KeyDerivationHandler and KeyDerivationHandlerRegistry.
-- [ ] Implement HKDF-SHA-256 with explicit salt, info, and output length.
-- [ ] Add best-effort secret cleanup utilities and tests.
-- [ ] Add handler validation, real-primitive, malformed-input, and negative tests.
+- [x] Move @majikah/majik-key into runtime dependencies and upgrade to 1.4.x.
+- [x] Remove direct @noble/post-quantum ML-KEM use from the envelope package.
+- [x] Add shared handler types and byte-length validation helpers.
+- [x] Add the immutable handler-registry base.
+- [x] Implement KEMHandler and KEMHandlerRegistry.
+- [x] Implement the ML-KEM-768 adapter using Majik Key primitives.
+- [x] Validate KeyId purpose, implementation status, and maturity against KEY_ALGORITHMS.
+- [x] Implement EncryptionHandler and EncryptionHandlerRegistry.
+- [x] Implement AES-256-GCM with mandatory AAD.
+- [x] Implement KeyDerivationHandler and KeyDerivationHandlerRegistry.
+- [x] Implement HKDF-SHA-256 with explicit salt, info, and output length.
+- [x] Add best-effort secret cleanup utilities and cleanup coverage.
+- [x] Add handler validation, real-primitive, malformed-input, and negative tests.
 
 ## PR 3 — Hash, compression, and suites
 
@@ -101,8 +101,8 @@ This checklist is the execution tracker for [MASTERPLAN.md](./MASTERPLAN.md). Ch
 
 ## Cross-cutting release gates
 
-- [ ] TypeScript typecheck and production build pass.
-- [ ] Unit and integration suites pass on supported Node.js versions.
+- [x] TypeScript typecheck and production build pass.
+- [x] Unit and integration suites pass on supported Node.js versions (Node 20 and 22).
 - [ ] Browser-compatible core imports do not depend on Node-only modules.
 - [ ] No plaintext or secret keys are serialized, logged, or included in error messages.
 - [ ] Resource limits and decompression-bomb protections are tested.
