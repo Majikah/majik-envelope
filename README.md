@@ -99,6 +99,24 @@ const deliveries = await MajikEnvelope.encryptPerRecipient({
 
 The sender is not implicitly a recipient. Include the sender explicitly when sender-side decryption is required.
 
+## Cryptographic suites and algorithm agility
+
+MJKMSG V1 records one **cryptographic suite ID** in every envelope. That suite binds the KEM, key-derivation function, authenticated-encryption algorithm, and hash algorithm into one protocol profile. The suite applies to every recipient in the envelope; recipients cannot choose different KEMs independently.
+
+The stock `@majikah/majik-envelope@1.0.0` writer has one approved profile:
+
+| Component | Built-in choice |
+|---|---|
+| KEM | ML-KEM-768 |
+| KDF | HKDF-SHA-256 |
+| AEAD | AES-256-GCM |
+| Hash | SHA-256 in the default suite; SHA-384, SHA-512, SHA3-256, and SHA3-512 handlers are also available to low-level custom-suite APIs. |
+| Optional compression | Zstandard (opt-in; kept only when smaller) |
+
+A registered primitive is not automatically selectable. In particular, setting a different `suiteId` or passing a separately constructed suite registry does not install a new cryptographic implementation. A different KEM or AEAD requires a compatible handler to be included in the package's primitive registries and a new, uniquely identified V1 suite to be built and reviewed. A recipient implementation must support that exact suite to decrypt the envelope. The built-in hash registry includes additional hash handlers; selecting one requires a custom suite registry and the low-level API, while the stock high-level facade and CLI continue to use the default suite.
+
+The CLI uses the compiled default suite and does not currently accept per-command KEM, AEAD, KDF, or hash overrides. For the custom-suite extension workflow and its implementation requirements, see [API Reference — Cryptographic primitives and registries](./API_REFERENCE.md#6-cryptographic-primitives-and-registries).
+
 ## Reading V1 and historical V3
 
 Use the dispatch API when data may contain either generation:
@@ -129,7 +147,7 @@ mjkmsg --help
 
 The CLI supports encrypt, decrypt, inspect, validate, convert, and algorithms commands. It uses bounded file reads, atomic output writes, explicit overwrite controls, and hidden/stdin/environment passphrase sources. See the [CLI Reference](./CLI_REFERENCE.md).
 
-[![Full CLI guide](https://img.shields.io/badge/Read_the_Full_CLI_Guide-EA7F05?style=for-the-badge)](./CLI_README.md)
+[![Full CLI guide](https://img.shields.io/badge/Read_the_Full_CLI_Guide-EA7F05?style=for-the-badge)](./CLI_REFERENCE.md)
 
 ## Security status
 
