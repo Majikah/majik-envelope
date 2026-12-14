@@ -22,4 +22,3 @@ export * from "./core/error.js";
 export { MessageEnvelope } from "./protocol/legacy/message-envelope.js";
 export * from "./core/crypto/index.js";
 export * from "./protocol/v1/index.js";
-export * from "./majik-envelope.js";
