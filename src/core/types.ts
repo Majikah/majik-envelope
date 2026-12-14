@@ -41,5 +41,6 @@ export interface MajikEnvelopeContentInput {
   readonly bytes: Uint8Array;
   /** Explicit caller-provided content type. */
   readonly contentType: string;
+  /** Character/binary encoding declaration authenticated with the envelope. */
   readonly encoding: MajikEnvelopeContentEncoding;
 }
