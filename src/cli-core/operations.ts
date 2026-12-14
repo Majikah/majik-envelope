@@ -1,5 +1,5 @@
 import { KeyId } from "@majikah/majik-key";
-import { MajikEnvelope, MajikEnvelopeV3 } from "../index.js";
+import { MajikEnvelope } from "../majik-envelope.js";
 import type { MajikIdentity } from "../protocol/legacy/v3/majik-envelope.js";
 import {
   COMPRESSION_CODEC_REGISTRY,
@@ -108,11 +108,7 @@ async function readEnvelope(path: string): Promise<InputEnvelope> {
     const parsed = scanner
       ? parseMJKMSGInput(scanner)
       : parseMJKMSGInput(bytes);
-    return { parsed, binaryBytes: Uint8Array.from(
-      parsed.envelope instanceof MajikEnvelope
-        ? parsed.envelope.toMJKMSG()
-        : parsed.envelope.toMJKMSG(),
-    ) };
+    return { parsed, binaryBytes: parsed.envelope.toMJKMSG() };
   } finally {
     bytes.fill(0);
   }
