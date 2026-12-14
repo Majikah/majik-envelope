@@ -43,6 +43,7 @@ const UTF8_ENCODER = new TextEncoder();
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
 
 /** Normalized identity and public KEM key accepted by the protocol core. */
+/** Public identity and ML-KEM public key accepted for V1 encryption. */
 export interface MJKMSGV1RecipientPublicKey extends MJKMSGV1Identity {
   readonly kemPublicKey: Uint8Array;
 }
@@ -52,15 +53,18 @@ export interface MJKMSGV1RecipientPublicKey extends MJKMSGV1Identity {
  * to check the wire fingerprint before decapsulation; the secret key is never
  * copied into or returned from an envelope.
  */
+/** Public recipient fields plus matching local ML-KEM secret key material. */
 export interface MJKMSGV1RecipientPrivateKey extends MJKMSGV1RecipientPublicKey {
   readonly kemSecretKey: Uint8Array;
 }
 
+/** Explicit suite-authorized compression settings for V1 encryption. */
 export interface MJKMSGV1CompressionOptions {
   readonly algorithm?: CompressionAlgorithmId;
   readonly level?: number;
 }
 
+/** Complete input contract for shared or per-recipient MJKMSG V1 encryption. */
 export interface MJKMSGV1EncryptOptions {
   readonly recipients: readonly MJKMSGV1RecipientPublicKey[];
   readonly plaintext: Uint8Array;
@@ -73,6 +77,7 @@ export interface MJKMSGV1EncryptOptions {
   readonly suites?: CryptoSuiteRegistry;
 }
 
+/** Input contract for authenticated MJKMSG V1 recipient decryption. */
 export interface MJKMSGV1DecryptOptions {
   readonly envelope: MJKMSGV1Envelope | Uint8Array;
   readonly recipient: MJKMSGV1RecipientPrivateKey;
