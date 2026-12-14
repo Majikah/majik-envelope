@@ -41,11 +41,13 @@ const HELP = "Majik Envelope — MJKMSG V1\n\n" +
   "  --compress               Opt in to Zstandard compression (kept only when smaller).\n" +
   "  -o, --output <path>      Output .mjkmsg file or per-recipient output directory.\n" +
   "  --overwrite              Permit replacing existing output.\n\n" +
+  "  --max-bytes <count>      Apply a stricter plaintext input limit.\\n" +
   "Decrypt options:\n" +
   "  --key <path>             Recipient Majik Key JSON or .mjkkey account.\n" +
   "  -o, --output <path>      Plaintext output path.\n" +
   "  --passphrase-stdin       Read the first line of stdin as the account passphrase.\n" +
   "  --max-bytes <count>      Apply a stricter plaintext size limit.\n\n" +
+  "  --overwrite              Permit replacing existing output.\\n\\n" +
   "Convert options:\n" +
   "  --to <format>            scanner or mjkmsg.\n" +
   "  -o, --output <path>      Write the converted representation to a file.\n" +
@@ -55,6 +57,7 @@ const HELP = "Majik Envelope — MJKMSG V1\n\n" +
   "  --passphrase-stdin\n" +
   "  hidden interactive terminal prompt\n\n" +
   "Passphrases are never accepted as command-line arguments.\n" +
+  "The --json option is accepted by every command.\\n" +
   "Exit codes: 0 success · 1 operation failure · 2 usage error · 130 cancelled.\n";
 
 /** Internal normalized result returned by the strict Node.js argument parser. */
