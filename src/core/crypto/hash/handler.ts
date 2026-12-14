@@ -1,8 +1,12 @@
 /** Independent hash-handler contracts for MJKMSG. */
+/** Mutable low-level incremental hash state; finalized by a single digest call. */
 export interface IncrementalHasher {
+  /** Add bytes to the running digest state. */
   update(data: Uint8Array): void;
+  /** Finalize the state and return raw digest bytes. */
   digest(): Uint8Array;
 }
+/** Stateless hash algorithm interface used by the immutable registry. */
 export interface HashHandler<Id extends string = string> {
   readonly id: Id;
   readonly name: string;
@@ -10,6 +14,7 @@ export interface HashHandler<Id extends string = string> {
   digest(input: Uint8Array): Uint8Array;
   create(): IncrementalHasher;
 }
+/** Constructor contract for the validating MajikHashHandler adapter. */
 export interface MajikHashHandlerOptions<Id extends string = string> {
   readonly id: Id;
   readonly name: string;
@@ -25,6 +30,7 @@ export class MajikHashHandler<Id extends string = string> implements HashHandler
   readonly #digest: MajikHashHandlerOptions<Id>["digest"];
   readonly #create: MajikHashHandlerOptions<Id>["create"];
 
+  /** Validate and freeze a concrete hash implementation. */
   constructor(options: MajikHashHandlerOptions<Id>) {
     if (!options || typeof options !== "object" ||
         typeof options.id !== "string" || !options.id ||
@@ -43,6 +49,7 @@ export class MajikHashHandler<Id extends string = string> implements HashHandler
     Object.freeze(this);
   }
 
+  /** Compute a validated digest and return a defensive copy. */
   digest(input: Uint8Array): Uint8Array {
     if (!(input instanceof Uint8Array)) throw new TypeError("Hash input must be a Uint8Array");
     const output = this.#digest(input);
@@ -52,6 +59,7 @@ export class MajikHashHandler<Id extends string = string> implements HashHandler
     return Uint8Array.from(output);
   }
 
+  /** Create a guarded incremental writer with single-finalization semantics. */
   create(): IncrementalHasher {
     const writer = this.#create();
     if (!writer || typeof writer.update !== "function" || typeof writer.digest !== "function") {
