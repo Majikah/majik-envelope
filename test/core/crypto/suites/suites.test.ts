@@ -26,12 +26,27 @@ describe("MJKMSG V1 crypto suites", () => {
     expect(suite).toEqual(MJKMSG_V1_DEFAULT_SUITE);
     expect(suite.protocolVersion).toBe(1);
     expect(suite.kemKeyId).toBe(KeyId.ML_KEM_768);
+    expect(suite.keyAgreementKeyId).toBe(KeyId.X25519);
+    expect(MJKMSG_V1_CRYPTO_SUITE_REGISTRY.list()).toHaveLength(3);
     expect(suite.kdf).toBe("kdf:hkdf-sha256");
     expect(suite.encryption).toBe("aead:aes-256-gcm");
     expect(suite.hash).toBe(HASH_ALGORITHM_ID.SHA_256);
     expect(suite.compressionAlgorithms).toEqual([ZSTD_COMPRESSION_ID]);
     expect(Object.isFrozen(suite)).toBe(true);
     expect(Object.isFrozen(suite.compressionAlgorithms)).toBe(true);
+  });
+
+  it("provides matching reviewed profiles for all implemented ML-KEM parameter sets", () => {
+    expect(MJKMSG_V1_CRYPTO_SUITE_REGISTRY.list().map((entry) => entry.kemKeyId)).toEqual([
+      KeyId.ML_KEM_512,
+      KeyId.ML_KEM_768,
+      KeyId.ML_KEM_1024,
+    ]);
+    for (const profile of MJKMSG_V1_CRYPTO_SUITE_REGISTRY.list()) {
+      expect(profile.keyAgreementKeyId).toBe(KeyId.X25519);
+      expect(profile.encryption).toBe("aead:aes-256-gcm");
+      expect(profile.kdf).toBe("kdf:hkdf-sha256");
+    }
   });
 
   it("fails closed for unknown suite IDs", () => {
@@ -45,6 +60,13 @@ describe("MJKMSG V1 crypto suites", () => {
       protocolVersion: 2,
     } as unknown as CryptoSuiteV1;
     expect(() => new CryptoSuiteRegistry([invalidVersion], dependencies)).toThrow(/protocol version 1/);
+
+    const unsupportedKeyAgreement = {
+      ...MJKMSG_V1_DEFAULT_SUITE,
+      keyAgreementKeyId: KeyId.ED25519,
+    } as unknown as CryptoSuiteV1;
+    expect(() => new CryptoSuiteRegistry([unsupportedKeyAgreement], dependencies))
+      .toThrow(/unsupported V1 key-agreement/);
 
     const unknownKem = {
       ...MJKMSG_V1_DEFAULT_SUITE,

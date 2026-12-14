@@ -8,7 +8,7 @@
 
 **Majik Envelope** is the encrypted-message envelope library used by the Majikah ecosystem. Version **1.0.0** is the first stable package release and makes MJKMSG V1 the default writer.
 
-MJKMSG V1 uses deterministic CBOR, ML-KEM-768, HKDF-SHA-256, AES-256-GCM, and SHA-256. It supports bounded binary and UTF-8 payloads, shared multi-recipient delivery, and independent per-recipient envelopes. Zstandard compression is optional and disabled by default.
+MJKMSG V1 uses a hybrid ML-KEM + X25519 key-establishment profile, HKDF-SHA-256, AES-256-GCM, and SHA-256. The default KEM is ML-KEM-768; callers may select ML-KEM-512 or ML-KEM-1024 when every recipient account contains the corresponding keypair. It supports bounded binary and UTF-8 payloads, shared multi-recipient delivery, and independent per-recipient envelopes. Zstandard compression is optional and disabled by default.
 
 Historical MJKMSG V3 envelopes remain readable and decryptable through a read-only compatibility adapter. V1 is the only new-format writer.
 
@@ -34,7 +34,7 @@ The package is ESM and includes TypeScript declarations. The cryptographic and p
 
 ## Quick start
 
-The core API accepts normalized identity fields and raw ML-KEM key bytes. Resolve these values from one trusted Majik Key account; the integration layer is responsible for ensuring the identity fields and KEM key belong to that account.
+The core API accepts normalized identity fields, the selected ML-KEM public key, and the recipient's X25519 public key. Resolve all values from one trusted Majik Key account; the integration layer is responsible for ensuring the identity fields and both keypairs belong to that account.
 
 ~~~ts
 import { KeyId, MajikKey } from "@majikah/majik-key";
@@ -47,8 +47,11 @@ const envelope = await MajikEnvelope.encrypt({
     identityFingerprint: recipient.fingerprint,
     identityPublicKey: recipient.publicKeyBase64,
     kemPublicKey: recipient.getPublicKey(KeyId.ML_KEM_768),
+    keyAgreementPublicKey: recipient.getPublicKey(KeyId.X25519),
   }],
   plaintext: new TextEncoder().encode("Hello from MJKMSG V1."),
+  // Optional; ML-KEM-768 is the default.
+  kemKeyId: KeyId.ML_KEM_768,
   contentType: "text/plain",
   contentEncoding: "utf-8",
 });
@@ -58,7 +61,7 @@ const nativeBytes = envelope.toMJKMSG();
 const scannerString = envelope.toMJKMSGString();
 ~~~
 
-For decryption, unlock the same recipient account and provide its matching public identity values and private ML-KEM key:
+For decryption, unlock the same recipient account and provide its matching public identity values, private ML-KEM key, and X25519 keypair:
 
 ~~~ts
 await recipient.unlock(passphrase);
@@ -68,6 +71,8 @@ try {
     identityPublicKey: recipient.publicKeyBase64,
     kemPublicKey: recipient.getPublicKey(KeyId.ML_KEM_768),
     kemSecretKey: recipient.getPrivateKey(KeyId.ML_KEM_768),
+    keyAgreementPublicKey: recipient.getPublicKey(KeyId.X25519),
+    keyAgreementSecretKey: recipient.getPrivateKey(KeyId.X25519),
   });
   console.log(plaintext);
 } finally {
@@ -101,21 +106,34 @@ The sender is not implicitly a recipient. Include the sender explicitly when sen
 
 ## Cryptographic suites and algorithm agility
 
-MJKMSG V1 records one **cryptographic suite ID** in every envelope. That suite binds the KEM, key-derivation function, authenticated-encryption algorithm, and hash algorithm into one protocol profile. The suite applies to every recipient in the envelope; recipients cannot choose different KEMs independently.
+MJKMSG V1 records one **cryptographic suite ID** in each envelope. The suite binds the selected KEM, X25519 key agreement, KDF, AEAD, and hash. All recipients in one envelope use the same suite and selected KEM.
 
-The stock `@majikah/majik-envelope@1.0.0` writer has one approved profile:
+The built-in V1 profiles are:
 
-| Component | Built-in choice |
-|---|---|
-| KEM | ML-KEM-768 |
-| KDF | HKDF-SHA-256 |
-| AEAD | AES-256-GCM |
-| Hash | SHA-256 in the default suite; SHA-384, SHA-512, SHA3-256, and SHA3-512 handlers are also available to low-level custom-suite APIs. |
-| Optional compression | Zstandard (opt-in; kept only when smaller) |
+| KEM profile | Majik Key ID | Requirement on each recipient account |
+|---|---|---|
+| ML-KEM-512 + X25519 | `KeyId.ML_KEM_512` | ML-KEM-512 and X25519 keypairs |
+| ML-KEM-768 + X25519 | `KeyId.ML_KEM_768` | ML-KEM-768 and X25519 keypairs (default) |
+| ML-KEM-1024 + X25519 | `KeyId.ML_KEM_1024` | ML-KEM-1024 and X25519 keypairs |
 
-A registered primitive is not automatically selectable. In particular, setting a different `suiteId` or passing a separately constructed suite registry does not install a new cryptographic implementation. A different KEM or AEAD requires a compatible handler to be included in the package's primitive registries and a new, uniquely identified V1 suite to be built and reviewed. A recipient implementation must support that exact suite to decrypt the envelope. The built-in hash registry includes additional hash handlers; selecting one requires a custom suite registry and the low-level API, while the stock high-level facade and CLI continue to use the default suite.
+Every profile uses HKDF-SHA-256, AES-256-GCM, and SHA-256. AES-256-GCM is fixed for this release; callers cannot select a different AEAD. X25519 is a key-agreement component, not a KEM. Each recipient's static X25519 key is combined with a fresh ephemeral X25519 exchange and the selected ML-KEM shared secret before deriving the CEK-wrapping key.
 
-The CLI uses the compiled default suite and does not currently accept per-command KEM, AEAD, KDF, or hash overrides. For the custom-suite extension workflow and its implementation requirements, see [API Reference — Cryptographic primitives and registries](./API_REFERENCE.md#6-cryptographic-primitives-and-registries).
+ML-KEM-768 is the default when `kemKeyId` is omitted. ML-KEM-512 and ML-KEM-1024 are opt-in in Majik Key; a recipient account must contain the selected keypair. Create an account with an extra KEM key, or add that key to an existing account before using it. The API rejects a missing key instead of silently falling back to ML-KEM-768.
+
+~~~ts
+const envelope = await MajikEnvelope.encrypt({
+  recipients: [{
+    identityFingerprint: recipient.fingerprint,
+    identityPublicKey: recipient.publicKeyBase64,
+    kemPublicKey: recipient.getPublicKey(KeyId.ML_KEM_1024),
+    keyAgreementPublicKey: recipient.getPublicKey(KeyId.X25519),
+  }],
+  plaintext,
+  kemKeyId: KeyId.ML_KEM_1024,
+});
+~~~
+
+The `suiteId` is serialized and authenticated. A receiver resolves the exact suite from the envelope; it does not guess an algorithm or try a fallback. The CLI provides the same KEM selection through `--kem`. See the [API Reference](./API_REFERENCE.md) and [CLI Reference](./CLI_REFERENCE.md) for complete usage.
 
 ## Reading V1 and historical V3
 

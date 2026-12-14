@@ -1,6 +1,8 @@
 import {
+  generateEd25519Keypair,
   generateRandomBytes,
   KeyId,
+  x25519SharedSecret,
 } from "@majikah/majik-key";
 import { MajikEnvelopeError } from "../../core/error.js";
 import { COMPRESSION_CODEC_REGISTRY } from "../../core/crypto/compression/registry.js";
@@ -16,6 +18,7 @@ import { matchesByteLengthConstraint } from "../../core/crypto/registry-utils.js
 import {
   MJKMSG_V1_DEFAULT_SUITE,
   MJKMSG_V1_CRYPTO_SUITE_REGISTRY,
+  getMJKMSGV1SuiteForKem,
 } from "../../core/crypto/suites/index.js";
 import type { CryptoSuiteRegistry } from "../../core/crypto/suites/registry.js";
 import {
@@ -44,19 +47,23 @@ import type {
 const UTF8_ENCODER = new TextEncoder();
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
 
-/** Public identity and ML-KEM public key accepted for V1 encryption. */
+/** Public identity, selected KEM key, and X25519 key accepted for V1 encryption. */
 export interface MJKMSGV1RecipientPublicKey extends MJKMSGV1Identity {
-  /** Raw KEM public key bytes for the suite-selected algorithm. */
+  /** Raw public key bytes for the selected ML-KEM algorithm. */
   readonly kemPublicKey: Uint8Array;
+  /** Raw X25519 account public key; V1 combines it with the selected ML-KEM secret. */
+  readonly keyAgreementPublicKey: Uint8Array;
 }
 
 /**
- * Public recipient fields plus matching local ML-KEM secret key material.
- * The public key is required to check the wire fingerprint before decapsulation.
+ * Public recipient fields plus matching local KEM and X25519 secret material.
+ * All secret key bytes must come from the same unlocked Majik Key account.
  */
 export interface MJKMSGV1RecipientPrivateKey extends MJKMSGV1RecipientPublicKey {
-  /** Raw private KEM key bytes; supplied only from an unlocked local account. */
+  /** Raw private key bytes for the selected KEM. */
   readonly kemSecretKey: Uint8Array;
+  /** Raw X25519 private key bytes; supplied only from an unlocked local account. */
+  readonly keyAgreementSecretKey: Uint8Array;
 }
 
 /** Explicit suite-authorized compression settings for V1 encryption. */
@@ -81,7 +88,9 @@ export interface MJKMSGV1EncryptOptions {
   readonly contentEncoding?: MJKMSGV1ContentEncoding;
   /** Compression is opt-in. It is kept only when it reduces payload size. */
   readonly compression?: false | MJKMSGV1CompressionOptions;
-  /** Immutable V1 suite identifier; defaults to the approved V1 suite. */
+  /** Optional Majik Key KEM ID; defaults to ML-KEM-768. Selects the matching approved V1 profile. */
+  readonly kemKeyId?: KeyId;
+  /** Optional immutable V1 suite identifier for advanced callers; must agree with kemKeyId when both are set. */
   readonly suiteId?: string;
   /** Optional immutable registry for controlled testing or application profiles. */
   /** Optional immutable suite registry; defaults to the built-in approved V1 registry. */
@@ -110,6 +119,8 @@ interface NormalizedRecipient extends MJKMSGV1RecipientPublicKey {
 interface EncapsulatedRecipient extends NormalizedRecipient {
   readonly encapsulation: Uint8Array;
   readonly sharedSecret: Uint8Array;
+  readonly keyAgreementEphemeralPublicKey: Uint8Array;
+  readonly keyAgreementSharedSecret: Uint8Array;
 }
 
 function fail(message: string, cause?: unknown): never {
@@ -229,7 +240,7 @@ function snapshotEncryptOptions(value: unknown): MJKMSGV1EncryptOptions {
     value,
     "encryption options",
     ["recipients", "plaintext"],
-    ["sender", "contentType", "contentEncoding", "compression", "suiteId", "suites"],
+    ["sender", "contentType", "contentEncoding", "compression", "kemKeyId", "suiteId", "suites"],
   );
   const recipients = snapshotDenseArray(record.recipients, "recipients", 128);
   let compression = record.compression;
@@ -260,6 +271,8 @@ function snapshotDecryptOptions(value: unknown): {
   suites?: CryptoSuiteRegistry;
   ownedPublicKey: Uint8Array;
   ownedSecretKey: Uint8Array;
+  ownedKeyAgreementPublicKey: Uint8Array;
+  ownedKeyAgreementSecretKey: Uint8Array;
 } {
   const record = snapshotDataRecord(value, "decryption options", ["envelope", "recipient"], ["suites"]);
   const envelope = record.envelope instanceof Uint8Array
@@ -267,14 +280,18 @@ function snapshotDecryptOptions(value: unknown): {
     : record.envelope;
   let ownedPublicKey: Uint8Array | undefined;
   let ownedSecretKey: Uint8Array | undefined;
+  let ownedKeyAgreementPublicKey: Uint8Array | undefined;
+  let ownedKeyAgreementSecretKey: Uint8Array | undefined;
   try {
     const recipient = snapshotDataRecord(
       record.recipient,
       "recipient key material",
-      ["identityFingerprint", "identityPublicKey", "kemPublicKey", "kemSecretKey"],
+      ["identityFingerprint", "identityPublicKey", "kemPublicKey", "kemSecretKey", "keyAgreementPublicKey", "keyAgreementSecretKey"],
     );
     ownedPublicKey = snapshotBytes(recipient.kemPublicKey, "recipient.kemPublicKey", 4096);
     ownedSecretKey = snapshotBytes(recipient.kemSecretKey, "recipient.kemSecretKey", 8192);
+    ownedKeyAgreementPublicKey = snapshotBytes(recipient.keyAgreementPublicKey, "recipient.keyAgreementPublicKey", 32);
+    ownedKeyAgreementSecretKey = snapshotBytes(recipient.keyAgreementSecretKey, "recipient.keyAgreementSecretKey", 32);
     return {
       envelope: envelope as MJKMSGV1Envelope | Uint8Array,
       recipient: {
@@ -282,13 +299,17 @@ function snapshotDecryptOptions(value: unknown): {
         identityPublicKey: recipient.identityPublicKey as string,
         kemPublicKey: ownedPublicKey,
         kemSecretKey: ownedSecretKey,
+        keyAgreementPublicKey: ownedKeyAgreementPublicKey,
+        keyAgreementSecretKey: ownedKeyAgreementSecretKey,
       },
       ...(record.suites !== undefined ? { suites: record.suites as CryptoSuiteRegistry } : {}),
       ownedPublicKey,
       ownedSecretKey,
+      ownedKeyAgreementPublicKey,
+      ownedKeyAgreementSecretKey,
     };
   } catch (error) {
-    secureFillMany(envelope instanceof Uint8Array ? envelope : undefined, ownedPublicKey, ownedSecretKey);
+    secureFillMany(envelope instanceof Uint8Array ? envelope : undefined, ownedPublicKey, ownedSecretKey, ownedKeyAgreementPublicKey, ownedKeyAgreementSecretKey);
     throw error;
   }
 }
@@ -321,7 +342,7 @@ function normalizeRecipientInputs(
       const record = snapshotDataRecord(
         inputs[index],
         "recipients[" + index + "]",
-        ["identityFingerprint", "identityPublicKey", "kemPublicKey"],
+        ["identityFingerprint", "identityPublicKey", "kemPublicKey", "keyAgreementPublicKey"],
       );
       const identity = normalizeIdentity({
         identityFingerprint: record.identityFingerprint,
@@ -336,9 +357,24 @@ function normalizeRecipientInputs(
         "recipients[" + index + "].kemPublicKey",
         4096,
       );
-      if (!matchesByteLengthConstraint(kemPublicKey.byteLength, kem.sizes.publicKey)) {
+      let keyAgreementPublicKey: Uint8Array;
+      try {
+        keyAgreementPublicKey = snapshotBytes(
+          record.keyAgreementPublicKey,
+          "recipients[" + index + "].keyAgreementPublicKey",
+          32,
+        );
+      } catch (error) {
         secureFillMany(kemPublicKey);
+        throw error;
+      }
+      if (!matchesByteLengthConstraint(kemPublicKey.byteLength, kem.sizes.publicKey)) {
+        secureFillMany(kemPublicKey, keyAgreementPublicKey);
         throw new TypeError("Recipient KEM public key has an invalid length");
+      }
+      if (suite.keyAgreementKeyId !== KeyId.X25519 || keyAgreementPublicKey.byteLength !== 32) {
+        secureFillMany(kemPublicKey, keyAgreementPublicKey);
+        throw new TypeError("Recipient X25519 public key has an invalid length or unsupported key-agreement profile");
       }
       try {
         const kemKeyFingerprint = computeMJKMSGV1KemPublicKeyFingerprint({
@@ -351,15 +387,16 @@ function normalizeRecipientInputs(
           ...identity,
           kemPublicKey,
           kemKeyFingerprint,
+          keyAgreementPublicKey,
         });
       } catch (error) {
-        secureFillMany(kemPublicKey);
+        secureFillMany(kemPublicKey, keyAgreementPublicKey);
         throw error;
       }
     }
   } catch (error) {
     for (const recipient of normalized) {
-      secureFillMany(recipient.kemPublicKey, recipient.kemKeyFingerprint);
+      secureFillMany(recipient.kemPublicKey, recipient.kemKeyFingerprint, recipient.keyAgreementPublicKey);
     }
     throw error;
   }
@@ -496,16 +533,46 @@ async function createEnvelope(
       const result = await kem.encapsulate({ publicKey: recipient.kemPublicKey });
       if (
         !(result.encapsulation instanceof Uint8Array) ||
-        !(result.sharedSecret instanceof Uint8Array)
+        !(result.sharedSecret instanceof Uint8Array) ||
+        !matchesByteLengthConstraint(result.encapsulation.byteLength, kem.sizes.encapsulation) ||
+        !matchesByteLengthConstraint(result.sharedSecret.byteLength, kem.sizes.sharedSecret)
       ) {
         secureFillMany(result.sharedSecret);
-        fail("KEM handler returned an invalid encapsulation result");
+        fail("KEM handler returned invalid encapsulation output");
       }
-      encapsulated.push({
-        ...recipient,
-        encapsulation: Uint8Array.from(result.encapsulation),
-        sharedSecret: result.sharedSecret,
-      });
+
+      let ephemeralPair: ReturnType<typeof generateEd25519Keypair> | undefined;
+      let keyAgreementSharedSecret: Uint8Array | undefined;
+      let transferKemSecret = false;
+      try {
+        ephemeralPair = generateEd25519Keypair();
+        if (!ephemeralPair.xPublic || !ephemeralPair.xSecret) {
+          fail("Unable to generate an ephemeral X25519 keypair");
+        }
+        keyAgreementSharedSecret = x25519SharedSecret(
+          ephemeralPair.xSecret,
+          recipient.keyAgreementPublicKey,
+        );
+        if (keyAgreementSharedSecret.byteLength !== 32) {
+          fail("X25519 returned an invalid shared-secret length");
+        }
+        encapsulated.push({
+          ...recipient,
+          encapsulation: Uint8Array.from(result.encapsulation),
+          sharedSecret: result.sharedSecret,
+          keyAgreementEphemeralPublicKey: Uint8Array.from(ephemeralPair.xPublic),
+          keyAgreementSharedSecret,
+        });
+        transferKemSecret = true;
+        keyAgreementSharedSecret = undefined;
+      } finally {
+        secureFillMany(
+          transferKemSecret ? undefined : result.sharedSecret,
+          keyAgreementSharedSecret,
+          ephemeralPair?.edSecret,
+          ephemeralPair?.xSecret,
+        );
+      }
     }
 
     const placeholders: MJKMSGV1Recipient[] = encapsulated.map((recipient) => ({
@@ -514,6 +581,8 @@ async function createEnvelope(
       kemKeyId: suite.kemKeyId,
       kemKeyFingerprint: Uint8Array.from(recipient.kemKeyFingerprint),
       encapsulation: Uint8Array.from(recipient.encapsulation),
+      keyAgreementPublicKey: Uint8Array.from(recipient.keyAgreementPublicKey),
+      keyAgreementEphemeralPublicKey: Uint8Array.from(recipient.keyAgreementEphemeralPublicKey),
       wrapping: {
         algorithm: suite.encryption,
         nonce: new Uint8Array(aead.sizes.nonce),
@@ -550,12 +619,22 @@ async function createEnvelope(
         recipient.identityFingerprint,
         { suites },
       );
-      const wrappingKey = await kdf.derive({
-        inputKeyMaterial: recipient.sharedSecret,
-        salt: envelopeId,
-        info,
-        length: aead.sizes.key as number,
-      });
+      const combinedSecret = new Uint8Array(
+        recipient.sharedSecret.byteLength + recipient.keyAgreementSharedSecret.byteLength,
+      );
+      combinedSecret.set(recipient.sharedSecret, 0);
+      combinedSecret.set(recipient.keyAgreementSharedSecret, recipient.sharedSecret.byteLength);
+      let wrappingKey: Uint8Array;
+      try {
+        wrappingKey = await kdf.derive({
+          inputKeyMaterial: combinedSecret,
+          salt: envelopeId,
+          info,
+          length: aead.sizes.key as number,
+        });
+      } finally {
+        secureFillMany(combinedSecret);
+      }
       wrapKeys.push(wrappingKey);
       const nonce = generateRandomBytes(aead.sizes.nonce);
       const ciphertext = await aead.encrypt({
@@ -570,6 +649,8 @@ async function createEnvelope(
         kemKeyId: suite.kemKeyId,
         kemKeyFingerprint: Uint8Array.from(recipient.kemKeyFingerprint),
         encapsulation: Uint8Array.from(recipient.encapsulation),
+        keyAgreementPublicKey: Uint8Array.from(recipient.keyAgreementPublicKey),
+        keyAgreementEphemeralPublicKey: Uint8Array.from(recipient.keyAgreementEphemeralPublicKey),
         wrapping: {
           algorithm: suite.encryption,
           nonce,
@@ -597,7 +678,9 @@ async function createEnvelope(
       },
     }, { suites });
   } finally {
-    for (const recipient of encapsulated) secureFillMany(recipient.sharedSecret);
+    for (const recipient of encapsulated) {
+      secureFillMany(recipient.sharedSecret, recipient.keyAgreementSharedSecret);
+    }
     for (const key of wrapKeys) secureFillMany(key);
     secureFillMany(cek);
     // KEM public keys and public transcript values are not secret. The
@@ -614,13 +697,19 @@ export async function encryptMJKMSGV1Shared(
   let prepared: PreparedContent | undefined;
   try {
     const suites = input.suites ?? MJKMSG_V1_CRYPTO_SUITE_REGISTRY;
+    const selectedDefaultSuite = input.kemKeyId
+      ? getMJKMSGV1SuiteForKem(input.kemKeyId)
+      : MJKMSG_V1_DEFAULT_SUITE;
     const suiteId = normalizeText(
-      input.suiteId ?? MJKMSG_V1_DEFAULT_SUITE.id,
+      input.suiteId ?? selectedDefaultSuite.id,
       "suiteId",
       128,
     );
     const suite = suites.require(suiteId);
     if (suite.protocolVersion !== 1) fail("The selected suite is not approved for MJKMSG V1");
+    if (input.kemKeyId !== undefined && suite.kemKeyId !== input.kemKeyId) {
+      fail("The requested KEM KeyId does not match the selected MJKMSG V1 suite");
+    }
     const sender = normalizeSender(input.sender);
     recipients = normalizeRecipientInputs(input.recipients, suiteId, suites);
     prepared = await prepareContent(input, suiteId, suites);
@@ -629,7 +718,7 @@ export async function encryptMJKMSGV1Shared(
     if (prepared?.ownedCompressedBytes) secureFillMany(prepared.bytes);
     secureFillMany(input.plaintext);
     for (const recipient of recipients) {
-      secureFillMany(recipient.kemPublicKey, recipient.kemKeyFingerprint);
+      secureFillMany(recipient.kemPublicKey, recipient.kemKeyFingerprint, recipient.keyAgreementPublicKey);
     }
   }
 }
@@ -644,13 +733,19 @@ export async function encryptMJKMSGV1PerRecipient(
   const envelopes: MJKMSGV1Envelope[] = [];
   try {
     const suites = input.suites ?? MJKMSG_V1_CRYPTO_SUITE_REGISTRY;
+    const selectedDefaultSuite = input.kemKeyId
+      ? getMJKMSGV1SuiteForKem(input.kemKeyId)
+      : MJKMSG_V1_DEFAULT_SUITE;
     const suiteId = normalizeText(
-      input.suiteId ?? MJKMSG_V1_DEFAULT_SUITE.id,
+      input.suiteId ?? selectedDefaultSuite.id,
       "suiteId",
       128,
     );
     const suite = suites.require(suiteId);
     if (suite.protocolVersion !== 1) fail("The selected suite is not approved for MJKMSG V1");
+    if (input.kemKeyId !== undefined && suite.kemKeyId !== input.kemKeyId) {
+      fail("The requested KEM KeyId does not match the selected MJKMSG V1 suite");
+    }
     const sender = normalizeSender(input.sender);
     recipients = normalizeRecipientInputs(input.recipients, suiteId, suites);
     prepared = await prepareContent(input, suiteId, suites);
@@ -666,7 +761,11 @@ export async function encryptMJKMSGV1PerRecipient(
     if (prepared?.ownedCompressedBytes) secureFillMany(prepared.bytes);
     secureFillMany(input.plaintext);
     for (const recipient of recipients) {
-      secureFillMany(recipient.kemPublicKey, recipient.kemKeyFingerprint);
+      secureFillMany(
+        recipient.kemPublicKey,
+        recipient.kemKeyFingerprint,
+        recipient.keyAgreementPublicKey,
+      );
     }
   }
 }
@@ -694,7 +793,10 @@ export async function decryptMJKMSGV1(
     const { kem, aead, kdf } = getSuiteHandlers(envelope.suiteId, suites);
     if (
       !matchesByteLengthConstraint(recipientInput.kemPublicKey.byteLength, kem.sizes.publicKey) ||
-      !matchesByteLengthConstraint(recipientInput.kemSecretKey.byteLength, kem.sizes.secretKey)
+      !matchesByteLengthConstraint(recipientInput.kemSecretKey.byteLength, kem.sizes.secretKey) ||
+      recipientInput.keyAgreementPublicKey.byteLength !== 32 ||
+      recipientInput.keyAgreementSecretKey.byteLength !== 32 ||
+      suite.keyAgreementKeyId !== KeyId.X25519
     ) {
       fail("MJKMSG V1 decryption failed");
     }
@@ -705,7 +807,11 @@ export async function decryptMJKMSGV1(
     const selected = envelope.recipients.find(
       (entry) => entry.identityFingerprint === identity.identityFingerprint,
     );
-    if (!selected || selected.identityPublicKey !== identity.identityPublicKey) {
+    if (
+      !selected ||
+      selected.identityPublicKey !== identity.identityPublicKey ||
+      !constantTimeEqual(selected.keyAgreementPublicKey, recipientInput.keyAgreementPublicKey)
+    ) {
       fail("MJKMSG V1 decryption failed");
     }
 
@@ -720,6 +826,8 @@ export async function decryptMJKMSGV1(
     if (!fingerprintMatches) fail("MJKMSG V1 decryption failed");
 
     let sharedSecret: Uint8Array | undefined;
+    let keyAgreementSharedSecret: Uint8Array | undefined;
+    let combinedSecret: Uint8Array | undefined;
     let wrappingKey: Uint8Array | undefined;
     let cek: Uint8Array | undefined;
     let authenticatedPayload: Uint8Array | undefined;
@@ -729,6 +837,16 @@ export async function decryptMJKMSGV1(
         encapsulation: selected.encapsulation,
         secretKey: recipientInput.kemSecretKey,
       });
+      keyAgreementSharedSecret = x25519SharedSecret(
+        recipientInput.keyAgreementSecretKey,
+        selected.keyAgreementEphemeralPublicKey,
+      );
+      if (keyAgreementSharedSecret.byteLength !== 32) {
+        fail("MJKMSG V1 decryption failed");
+      }
+      combinedSecret = new Uint8Array(sharedSecret.byteLength + keyAgreementSharedSecret.byteLength);
+      combinedSecret.set(sharedSecret, 0);
+      combinedSecret.set(keyAgreementSharedSecret, sharedSecret.byteLength);
       const info = encodeMJKMSGV1RecipientWrapKeyInfo(
         envelope,
         selected.identityFingerprint,
@@ -740,7 +858,7 @@ export async function decryptMJKMSGV1(
         { suites },
       );
       wrappingKey = await kdf.derive({
-        inputKeyMaterial: sharedSecret,
+        inputKeyMaterial: combinedSecret,
         salt: envelope.envelopeId,
         info,
         length: aead.sizes.key as number,
@@ -798,10 +916,15 @@ export async function decryptMJKMSGV1(
       }
       throw new MajikEnvelopeError("MJKMSG V1 decryption failed", error);
     } finally {
-      secureFillMany(sharedSecret, wrappingKey, cek, authenticatedPayload, plaintext);
+      secureFillMany(sharedSecret, keyAgreementSharedSecret, combinedSecret, wrappingKey, cek, authenticatedPayload, plaintext);
     }
   } finally {
-    secureFillMany(snapshot.ownedPublicKey, snapshot.ownedSecretKey);
+    secureFillMany(
+      snapshot.ownedPublicKey,
+      snapshot.ownedSecretKey,
+      snapshot.ownedKeyAgreementPublicKey,
+      snapshot.ownedKeyAgreementSecretKey,
+    );
   }
 }
 
@@ -825,5 +948,8 @@ export function parseMJKMSGV1Envelope(bytes: Uint8Array): MJKMSGV1Envelope {
   return decodeMJKMSGV1Envelope(bytes);
 }
 
-/** Expose the selected V1 suite KeyId to callers preparing normalized key inputs. */
-export const MJKMSG_V1_KEM_KEY_ID = KeyId.ML_KEM_768;
+/** Default Majik Key KEM identifier for new MJKMSG V1 envelopes. */
+export const MJKMSG_V1_DEFAULT_KEM_KEY_ID = KeyId.ML_KEM_768;
+
+/** @deprecated Use MJKMSG_V1_DEFAULT_KEM_KEY_ID. */
+export const MJKMSG_V1_KEM_KEY_ID = MJKMSG_V1_DEFAULT_KEM_KEY_ID;
