@@ -94,26 +94,28 @@ MajikHash must validate algorithm identifiers and digest lengths, make defensive
 
 ## 6. CompressionCodec
 
-The compression contract exposes a stable identifier, name, supported input/output behavior, and bounded compression/decompression operations.
+The compression contract exposes a stable namespaced identifier, name, asynchronous or synchronous compression, and bounded decompression.
 
-The initial optional codec is Zstandard. Compression is not enabled by default. The protocol metadata must explicitly identify the codec and expected original length.
+The initial codec is `compression:zstd`, backed by `@structured-world/structured-zstd` 0.4.4. It is independent of the isolated V3 compressor. Compression is not enabled by default; callers opt in, and the V1 writer must retain the uncompressed representation when the compressed result is not smaller.
 
-Decompression must enforce the declared length and an implementation maximum. It must reject truncated, malformed, oversized, or trailing-data streams according to the codec profile. Implementations must not infer a codec from attacker-controlled plaintext markers.
+The decompression contract requires the authenticated `expectedOutputBytes` from the V1 content descriptor. It also accepts `maxInputBytes`, `maxOutputBytes`, and an optional `maxExpansionRatio`. The Zstandard adapter caps compressed and uncompressed input at 64 MiB, allocates only the declared output length, feeds the decoder bounded compressed chunks, verifies the Zstandard frame checksum, and rejects output overrun, underrun, malformed frames, and truncated frames. The output-length metadata is authenticated by the envelope AEAD before decompression is attempted.
+
+The codec registry validates namespaced IDs, unique registrations, and the required compression/decompression operations. It does not enable compression by itself.
 
 ## 7. CryptoSuiteV1
 
-CryptoSuiteV1 is a reviewed combination of:
+CryptoSuiteV1 is a reviewed, immutable combination of:
 
-- protocol version;
+- protocol version 1;
 - Majik Key KEM KeyId;
 - KDF identifier;
 - AEAD identifier;
 - hash identifier;
-- permitted compression codec identifiers.
+- explicitly permitted compression codec identifiers.
 
-The suite registry validates each dependency against its corresponding handler registry and rejects duplicate IDs, unavailable algorithms, incompatible protocol versions, and unapproved combinations.
+The suite registry validates each dependency against its corresponding handler registry, rejects duplicate suite IDs, duplicate compression entries, unavailable algorithms, and any protocol version other than V1. An empty compression allow-list means the suite does not permit compression. Registering Zstandard as an available codec does not mean every suite or message must use it.
 
-The initial suite target is ML-KEM-768 + HKDF-SHA-256 + AES-256-GCM + SHA-256, with optional Zstandard compression.
+The initial suite is `suite:mjkmsg-v1-ml-kem-768-hkdf-sha256-aes-256-gcm-sha-256-v1`: ML-KEM-768 + HKDF-SHA-256 + AES-256-GCM + SHA-256, with Zstandard permitted as an optional codec. The writer still leaves compression off by default.
 
 A decoder must fail closed if the suite is unknown or any required handler is unavailable. It must never substitute an algorithm based on key size, ciphertext length, or a failed decrypt attempt.
 
