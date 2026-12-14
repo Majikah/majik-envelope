@@ -493,8 +493,8 @@ export async function encryptMJKMSGV1PerRecipient(
   }
 }
 
-/** Encrypt and return the canonical .mjkmsg deterministic-CBOR bytes. */
-export async function encryptMJKMSGV1SharedToCBOR(
+/** Encrypt and return the canonical .mjkmsg bytes. */
+export async function encryptMJKMSGV1SharedToMJKMSG(
   options: MJKMSGV1EncryptOptions,
 ): Promise<Uint8Array> {
   const envelope = await encryptMJKMSGV1Shared(options);
