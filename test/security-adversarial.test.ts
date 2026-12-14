@@ -13,6 +13,17 @@ import type { MJKMSGV1Envelope } from "../src/protocol/v1/types.js";
 import { MajikEnvelopeV3 } from "../src/protocol/legacy/v3-reader.js";
 import { MajikCompressor } from "../src/protocol/legacy/v3/majik-compressor.js";
 import { ZSTD_CODEC } from "../src/core/crypto/compression/zstd.js";
+import {
+  DEFAULT_CBOR_MAX_BYTES,
+  decodeDeterministicCbor,
+  encodeDeterministicCbor,
+} from "../src/core/cbor/index.js";
+import {
+  MAX_CLI_INPUT_BYTES,
+  readBoundedFile,
+  resolvePath,
+  writeAtomicFile,
+} from "../src/cli-core/io.js";
 
 const encoder = new TextEncoder();
 
@@ -427,5 +438,97 @@ describe("strict identifier and legacy cache budgets", () => {
       payload: legacySinglePayload(),
       plaintext: "x".repeat(64 * 1024 * 1024 + 1),
     })).toThrow(/plaintext cache exceeds/i);
+  });
+});
+
+describe("deterministic CBOR adversarial input hardening", () => {
+  it("rejects accessor-backed codec limits without invoking getters", () => {
+    let invoked = false;
+    const limits = { maxBytes: 32 };
+    Object.defineProperty(limits, "maxBytes", {
+      enumerable: true,
+      configurable: true,
+      get() {
+        invoked = true;
+        return 32;
+      },
+    });
+    expect(() => encodeDeterministicCbor("x", limits as never)).toThrow(/own data property/i);
+    expect(invoked).toBe(false);
+  });
+
+  it("does not allow caller limits to exceed the protocol hard ceilings", () => {
+    expect(() => encodeDeterministicCbor("x", {
+      maxBytes: DEFAULT_CBOR_MAX_BYTES + 1,
+    })).toThrow(/no greater than/i);
+  });
+
+  it("rejects sparse, accessor-backed, and custom-property CBOR arrays", () => {
+    const sparse: unknown[] = [];
+    sparse.length = 1;
+    expect(() => encodeDeterministicCbor(sparse as never)).toThrow(/dense/i);
+
+    let invoked = false;
+    const accessor: unknown[] = [];
+    Object.defineProperty(accessor, "0", {
+      enumerable: true,
+      configurable: true,
+      get() {
+        invoked = true;
+        return 7;
+      },
+    });
+    accessor.length = 1;
+    expect(() => encodeDeterministicCbor(accessor as never)).toThrow(/accessor-backed/i);
+    expect(invoked).toBe(false);
+
+    const custom = [1];
+    (custom as unknown as Record<string, unknown>).extra = true;
+    expect(() => encodeDeterministicCbor(custom as never)).toThrow(/custom properties/i);
+  });
+
+  it("rejects Map subclasses and overridden iterators without invoking user code", () => {
+    let invoked = false;
+    class HostileMap extends Map<number, DeterministicCborValue> {
+      override entries(): MapIterator<[number, DeterministicCborValue]> {
+        invoked = true;
+        return super.entries();
+      }
+    }
+    const hostile = new HostileMap([[0, "value"]]);
+    expect(() => encodeDeterministicCbor(hostile as never)).toThrow(/native Map/i);
+    expect(invoked).toBe(false);
+
+    const modified = new Map<number, DeterministicCborValue>([[0, "value"]]);
+    Object.defineProperty(modified, "entries", {
+      value: () => {
+        invoked = true;
+        return Map.prototype.entries.call(modified);
+      },
+    });
+    expect(() => encodeDeterministicCbor(modified)).toThrow(/custom properties/i);
+    expect(invoked).toBe(false);
+  });
+
+  it("rejects shared-memory-backed byte strings and decoder inputs", () => {
+    if (typeof SharedArrayBuffer === "undefined") return;
+    const shared = new Uint8Array(new SharedArrayBuffer(2));
+    expect(() => encodeDeterministicCbor(shared)).toThrow(/shared memory/i);
+    expect(() => decodeDeterministicCbor(shared)).toThrow(/shared memory/i);
+  });
+});
+
+describe("CLI boundary resource ceilings", () => {
+  it("rejects oversized paths and invalid file size policies before filesystem access", async () => {
+    expect(() => resolvePath("x".repeat(4097))).toThrow(/path/i);
+    await expect(readBoundedFile("does-not-need-to-exist", MAX_CLI_INPUT_BYTES + 1))
+      .rejects.toThrow(/size limit is invalid/i);
+  });
+
+  it("rejects shared-memory output buffers before creating files", async () => {
+    if (typeof SharedArrayBuffer === "undefined") return;
+    const shared = new Uint8Array(new SharedArrayBuffer(1));
+    await expect(writeAtomicFile("unused-output.mjkmsg", shared))
+      .rejects.toThrow(/non-shared/i);
   });
 });

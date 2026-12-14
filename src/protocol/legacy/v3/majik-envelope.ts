@@ -37,6 +37,28 @@ import { ContactKeyId, MajikContact } from "@majikah/majik-contact";
 const PREFIX = "~*$MJKMSG";
 const PREFIX_REGEX = /^~\*\$MJKMSG:([A-Za-z0-9+/=]+)$/;
 const VERSION = 3;
+function boundedUtf8ByteLength(value: string, maximum: number, label: string): number {
+  if (value.length > maximum) throw new MajikEnvelopeError(label + " exceeds the 64 MiB limit");
+  let total = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    const unit = value.charCodeAt(index);
+    if (unit <= 0x7f) total += 1;
+    else if (unit <= 0x7ff) total += 2;
+    else if (unit >= 0xd800 && unit <= 0xdbff) {
+      const next = value.charCodeAt(index + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) {
+        throw new MajikEnvelopeError(label + " contains an unpaired high surrogate");
+      }
+      total += 4;
+      index += 1;
+    } else if (unit >= 0xdc00 && unit <= 0xdfff) {
+      throw new MajikEnvelopeError(label + " contains an unpaired low surrogate");
+    } else total += 3;
+    if (total > maximum) throw new MajikEnvelopeError(label + " exceeds the 64 MiB limit");
+  }
+  return total;
+}
+
 const FINGERPRINT_LEN = 32; // SHA-256 = 32 bytes
 const ML_KEM_PK_LEN = 1184; // ML-KEM-768 public key
 const ML_KEM_SK_LEN = 2400; // ML-KEM-768 secret key
@@ -150,14 +172,7 @@ export class MajikEnvelope {
         throw new MajikEnvelopeError("Plaintext contains an unpaired low surrogate");
       }
     }
-    const plaintextBytes = new TextEncoder().encode(plaintext);
-    try {
-      if (plaintextBytes.byteLength > 64 * 1024 * 1024) {
-        throw new MajikEnvelopeError("Legacy V3 plaintext exceeds the 64 MiB limit");
-      }
-    } finally {
-      secureFill(plaintextBytes);
-    }
+    boundedUtf8ByteLength(plaintext, 64 * 1024 * 1024, "Legacy V3 plaintext");
 
     const rawRecipients = snapshotLegacyV3Array(input.recipients, "Legacy V3 recipients");
     const recipients: MajikRecipient[] = [];

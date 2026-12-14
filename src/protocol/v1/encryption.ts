@@ -138,6 +138,9 @@ function normalizeText(
   nonEmpty = true,
 ): string {
   if (typeof value !== "string") throw new TypeError(label + " must be a string");
+  if (value.length > maxBytes) {
+    throw new RangeError(label + " exceeds " + maxBytes + " UTF-8 bytes");
+  }
   assertWellFormedText(value, label);
   if (nonEmpty && value.trim().length === 0) throw new TypeError(label + " must not be blank");
   if (value.trim() !== value) throw new TypeError(label + " must not have leading or trailing whitespace");

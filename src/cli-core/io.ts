@@ -12,8 +12,10 @@ export const MAX_CLI_KEY_BYTES = 16 * 1024 * 1024 + 128;
 export const MAX_CLI_PLAINTEXT_BYTES = 64 * 1024 * 1024;
 
 /** Resolve a non-empty user path against the current working directory. */
+export const MAX_CLI_PATH_CHARS = 4096;
+
 export function resolvePath(path: string): string {
-  if (typeof path !== "string" || path.trim() === "") {
+  if (typeof path !== "string" || path.length === 0 || path.length > MAX_CLI_PATH_CHARS || path.trim() === "") {
     throw new CliError("A non-empty path is required.", 2);
   }
   return resolve(process.cwd(), path);
@@ -27,6 +29,9 @@ export function resolvePath(path: string): string {
  * @throws {CliError} If the file is missing, not regular, or exceeds the bound.
  */
 export async function readBoundedFile(path: string, maximum = MAX_CLI_INPUT_BYTES): Promise<Uint8Array> {
+  if (!Number.isSafeInteger(maximum) || maximum < 1 || maximum > MAX_CLI_INPUT_BYTES) {
+    throw new CliError("The configured file size limit is invalid.");
+  }
   const absolute = resolvePath(path);
   let handle: FileHandle | undefined;
   try {
@@ -59,16 +64,23 @@ export async function writeAtomicFile(
   bytes: Uint8Array,
   overwrite = false,
 ): Promise<string> {
-  if (!(bytes instanceof Uint8Array)) throw new CliError("Output must be a Uint8Array.");
+  if (!(bytes instanceof Uint8Array) || !(bytes.buffer instanceof ArrayBuffer)) {
+    throw new CliError("Output must be a non-shared Uint8Array.");
+  }
+  if (bytes.byteLength > MAX_CLI_INPUT_BYTES) {
+    throw new CliError("Output exceeds the configured 128 MiB limit.");
+  }
   const absolute = resolvePath(path);
   await mkdir(dirname(absolute), { recursive: true, mode: 0o700 });
   const temporary = resolve(dirname(absolute), ".mjkmsg-" + randomUUID() + ".tmp");
+  const snapshot = new Uint8Array(bytes.byteLength);
+  for (let index = 0; index < bytes.byteLength; index += 1) snapshot[index] = bytes[index]!;
   let handle: FileHandle | undefined;
   try {
     handle = await open(temporary, "wx", 0o600);
     let offset = 0;
-    while (offset < bytes.byteLength) {
-      const { bytesWritten } = await handle.write(bytes, offset, bytes.byteLength - offset, null);
+    while (offset < snapshot.byteLength) {
+      const { bytesWritten } = await handle.write(snapshot, offset, snapshot.byteLength - offset, null);
       if (bytesWritten <= 0) throw new CliError("Output write made no forward progress.");
       offset += bytesWritten;
     }
@@ -90,6 +102,8 @@ export async function writeAtomicFile(
     }
     if (error instanceof CliError) throw error;
     throw new CliError("Unable to publish output file.", 1, { cause: error });
+  } finally {
+    snapshot.fill(0);
   }
 }
 
