@@ -113,6 +113,8 @@ The V1 wire and operation layers now implement:
 - Authenticated decryption before decompression or plaintext release, optional Zstandard compression, and best-effort cleanup of CEKs, KEM shared secrets, and derived wrapping keys.
 - Real-primitive round-trip, recipient-isolation, wrong-key, tampering, malformed-input, and compression tests.
 
+**Identity trust boundary:** The envelope core validates identity strings syntactically and binds them into the KDF/AAD transcripts. It does not independently prove that a caller-supplied identity fingerprint/public identity corresponds to a given KEM public/secret key pair. The higher-level Majik identity integration must verify account-to-key ownership before supplying normalized inputs. Successful envelope decryption authenticates the ciphertext and wrapper under the supplied KEM key material; it does not establish the real-world or account identity of the caller.
+
 The public `MajikEnvelope` facade remains the transitional legacy V3 alias until PR 6. Scanner-string helpers and CLI operations are also deferred. The completed operation tests demonstrate implementation behavior, not a formal security proof or independent cryptographic review. The V1 writer/reader must not be described as production-approved until the protocol, implementation, memory lifecycle, and cross-implementation behavior have undergone independent review.
 
 ## 8. Release language
