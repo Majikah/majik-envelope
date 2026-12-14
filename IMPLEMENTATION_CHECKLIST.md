@@ -1,0 +1,110 @@
+# Majik Envelope Implementation Checklist
+
+This checklist is the execution tracker for [MASTERPLAN.md](./MASTERPLAN.md). Check an item only when its implementation and required tests are complete.
+
+## PR 1 — Architecture and V1 specification
+
+- [x] Confirm V1/V2 protocol-generation strategy.
+- [x] Move the existing V3 implementation under protocol/legacy and keep a transitional root API alias until V1 is ready.
+- [x] Document the V3 read-only cutover requirement for the 1.0.0 V1 facade.
+- [x] Define .mjkmsg and scanner-string serialization relationship.
+- [x] Define shared and per-recipient distribution semantics.
+- [x] Define the draft V1 CBOR schema and cryptographic transcript boundaries.
+- [x] Document the target source organization and PR sequence.
+- [x] Add the reusable pull-request template.
+- [ ] Review and freeze V1 wire semantics.
+- [ ] Agree final implementation resource limits and validation rules.
+
+## PR 2 — Majik Key integration and primitive handlers
+
+- [ ] Move @majikah/majik-key into runtime dependencies.
+- [ ] Remove direct @noble/post-quantum ML-KEM use from the envelope package.
+- [ ] Add shared handler types and byte-length validation helpers.
+- [ ] Add the immutable handler-registry base.
+- [ ] Implement KEMHandler and KEMHandlerRegistry.
+- [ ] Implement the ML-KEM-768 adapter using Majik Key primitives.
+- [ ] Validate KeyId purpose, implementation status, and maturity against KEY_ALGORITHMS.
+- [ ] Implement EncryptionHandler and EncryptionHandlerRegistry.
+- [ ] Implement AES-256-GCM with mandatory AAD.
+- [ ] Implement KeyDerivationHandler and KeyDerivationHandlerRegistry.
+- [ ] Implement HKDF-SHA-256 with explicit salt, info, and output length.
+- [ ] Add best-effort secret cleanup utilities and tests.
+- [ ] Add handler validation, real-primitive, malformed-input, and negative tests.
+
+## PR 3 — Hash, compression, and suites
+
+- [ ] Implement IncrementalHasher and HashHandler contracts.
+- [ ] Implement MajikHashHandler and HashHandlerRegistry.
+- [ ] Implement HashValidator.
+- [ ] Implement immutable MajikHash with defensive copies.
+- [ ] Register SHA-256, SHA-384, SHA-512, SHA3-256, and SHA3-512.
+- [ ] Implement canonical lowercase-hex JSON and native-byte-string CBOR forms.
+- [ ] Add one-shot and incremental known-answer tests.
+- [ ] Implement CompressionCodec and CompressionCodecRegistry.
+- [ ] Add the Zstandard adapter and decompression limits.
+- [ ] Ensure compression is optional and off by default.
+- [ ] Implement a version-scoped immutable crypto-suite registry.
+- [ ] Reject suites that reference unavailable or unapproved handlers.
+
+## PR 4 — CBOR and V1 wire implementation
+
+- [ ] Implement deterministic CBOR encoding and strict decoding.
+- [ ] Reject non-canonical encoding, duplicate keys, indefinite-length items, and unsupported value types.
+- [ ] Implement the closed V1 top-level map and recipient/content sub-schemas.
+- [ ] Enforce metadata, recipient, content, and text-length limits before allocation.
+- [ ] Implement KEM public-key fingerprint calculation.
+- [ ] Implement domain-separated V1 transcript construction.
+- [ ] Implement recipient-wrapper AAD and content AAD.
+- [ ] Add frozen wire vectors and malformed-input vectors.
+- [ ] Verify that CBOR bytes round-trip identically across implementations.
+
+## PR 5 — Encryption and distribution
+
+- [ ] Normalize sender, recipient, and decryption identity inputs.
+- [ ] Reject duplicate recipient identities and malformed keys.
+- [ ] Generate a fresh random CEK and independent nonces.
+- [ ] Derive recipient wrapping keys with HKDF; never use KEM shared secrets directly as AEAD keys.
+- [ ] Authenticate each wrapped CEK with the selected AEAD.
+- [ ] Authenticate content metadata and the full recipient-wrapper set as content AAD.
+- [ ] Implement shared-mode encryption and decryption.
+- [ ] Implement per-recipient independent envelope generation.
+- [ ] Enforce that sender inclusion is explicit.
+- [ ] Release no plaintext until authentication succeeds.
+- [ ] Test recipient isolation, wrong keys, tampering, duplicate identities, and cleanup.
+
+## PR 6 — Facade, legacy reader, and CLI
+
+- [ ] Implement MajikEnvelope public facade around protocol dispatch.
+- [ ] Add encrypt, decrypt, encryptShared, and encryptPerRecipient APIs as appropriate to the final public contract.
+- [ ] Add toCBOR/fromCBOR.
+- [ ] Add toMJKMSGString/fromMJKMSGString.
+- [ ] Ensure serialization never includes cached plaintext or secret material.
+- [ ] Isolate the existing V3 implementation as a read-only compatibility adapter.
+- [ ] Add protocol version dispatch with no downgrade or algorithm fallback.
+- [ ] Implement the Node-only mjkmsg CLI and cli-core operations.
+- [ ] Add encrypt, decrypt, inspect, validate, convert, algorithms, and help commands.
+- [ ] Add hidden passphrase input, bounded IO, atomic writes, safe overwrite rules, JSON output, and exit-code tests.
+- [ ] Add release:check and npm pack dry-run.
+
+## PR 7 — Majik Message and release
+
+- [ ] Update Majik Message to the new identity and recipient input contracts.
+- [ ] Replace MessageEnvelope with the new parser/inspection facade.
+- [ ] Update envelope cache serialization and restore behavior.
+- [ ] Update scanner-string call sites to toMJKMSGString.
+- [ ] Add .mjkmsg import/export integration tests.
+- [ ] Verify old stored V3 messages remain decryptable.
+- [ ] Update README and API reference.
+- [ ] Review published package exports and dependency graph.
+- [ ] Complete independent cryptographic review.
+- [ ] Prepare version 1.0.0 release notes and migration guide.
+
+## Cross-cutting release gates
+
+- [ ] TypeScript typecheck and production build pass.
+- [ ] Unit and integration suites pass on supported Node.js versions.
+- [ ] Browser-compatible core imports do not depend on Node-only modules.
+- [ ] No plaintext or secret keys are serialized, logged, or included in error messages.
+- [ ] Resource limits and decompression-bomb protections are tested.
+- [ ] All protocol and algorithm selection failures are fail-closed.
+- [ ] Documentation matches the implemented API and wire behavior.

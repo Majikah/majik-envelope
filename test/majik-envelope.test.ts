@@ -9,10 +9,10 @@
 import { Buffer } from "node:buffer";
 
 import { describe, it, expect, vi, beforeAll } from "vitest";
-import { MajikEnvelope } from "../src/majik-envelope";
+import { MajikEnvelope } from "../src/protocol/legacy/v3/majik-envelope.js";
 
 import { MajikEnvelopeError } from "../src/core/error";
-import type { MajikIdentity, MajikRecipient } from "../src/majik-envelope";
+import type { MajikIdentity, MajikRecipient } from "../src/protocol/legacy/v3/majik-envelope.js";
 import type { MajikContact } from "@majikah/majik-contact";
 import { getTestKey } from "./helpers/crypto";
 
@@ -20,7 +20,7 @@ const CRYPTO_TIMEOUT = 30_000;
 
 // ── MOCK DEPENDENCIES ────────────────────────────────────────────────────────
 
-vi.mock("../src/core/compressor/majik-compressor", () => ({
+vi.mock("../src/protocol/legacy/v3/majik-compressor.js", () => ({
   MajikCompressor: {
     compress: vi.fn(async (type: string, text: string) => `mjkcmp:${text}`),
     decompress: vi.fn(async (type: string, text: string) =>

@@ -11,14 +11,14 @@
  * New code should use MajikEnvelope directly.
  */
 
-import { MessageEnvelopeError } from "./error.js";
+import { MessageEnvelopeError } from "../../core/error.js";
 import type {
   EnvelopePayload,
   SinglePayload,
   GroupKey,
   MajikKeyFingerprint,
-} from "./types.js";
-import { base64ToArrayBuffer, arrayBufferToBase64 } from "./utils.js";
+} from "./v3/types.js";
+import { base64ToArrayBuffer, arrayBufferToBase64 } from "./v3/utils.js";
 
 /* -------------------------------
  * Constants
