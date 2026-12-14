@@ -7,6 +7,7 @@ import type { HashHandlerRegistry } from "../hash/registry.js";
 import type { CryptoSuiteV1 } from "./types.js";
 
 /** Registries used to verify that every suite handler is available and compatible. */
+/** Registries used to verify that every suite handler is available and compatible. */
 export interface CryptoSuiteRegistryDependencies {
   readonly kems: KEMHandlerRegistry;
   readonly encryptions: EncryptionHandlerRegistry;
