@@ -670,7 +670,7 @@ The implementation MUST NOT release unauthenticated plaintext. Wrapper authentic
 
 ### 11.4 Secret Cleanup
 
-CEKs, KEM shared secrets, derived wrapping keys, and temporary decrypted/compressed buffers SHOULD be cleared in \`finally\` paths. The implementation MUST NOT mutate a private key buffer owned by a Majik Key account; the account's lock operation is responsible for clearing its key store.
+CEKs, KEM shared secrets, X25519 shared secrets, concatenated hybrid input key material, ephemeral X25519 private keys, derived wrapping keys, and temporary decrypted/compressed buffers SHOULD be cleared in \`finally\` paths. The implementation MUST NOT mutate a private key buffer owned by a Majik Key account; the account's lock operation is responsible for clearing its key store.
 
 Zeroization in a garbage-collected runtime is best effort and is not a formal guarantee that copies are absent.
 
@@ -730,7 +730,7 @@ The core API accepts normalized identity fields and raw KEM bytes. Higher-level 
 
 The Node-only executable is \`mjkmsg\`. It provides:
 
-- \`encrypt\` — encrypt bounded plaintext files;
+- \`encrypt\` — encrypt bounded plaintext files; \`--kem\` selects ML-KEM-512, ML-KEM-768, or ML-KEM-1024 (default ML-KEM-768);
 - \`decrypt\` — decrypt V1 or legacy V3 files/scanner representations;
 - \`inspect\` — show public envelope metadata without authentication;
 - \`validate\` — validate format/schema/resource limits without authentication;
@@ -755,7 +755,7 @@ MJKMSG V1 does not prevent an application or server from delivering the same val
 
 ### 14.3 Forward Secrecy
 
-Encrypting to a recipient's long-term ML-KEM key does not provide forward secrecy against later compromise of the matching long-term secret key. V1 does not define ephemeral forward-secret recipient key agreement.
+V1 creates a fresh ephemeral X25519 keypair for each recipient and combines that exchange with the recipient's long-term ML-KEM shared secret. However, decryption still depends on the recipient's long-term X25519 and ML-KEM private keys. Later compromise of the corresponding long-term recipient key material can therefore expose recorded envelopes. This hybrid construction does not provide full forward secrecy against later compromise of recipient keys.
 
 ### 14.4 Recipient Privacy
 
@@ -849,7 +849,7 @@ MJKMSG V1 does not define:
 - hidden recipient lists or length-hiding padding;
 - sender digital signatures;
 - replay protection;
-- forward-secret ephemeral recipient key agreement;
+- full forward secrecy against later compromise of the recipient's long-term ML-KEM and X25519 private keys;
 - automatic algorithm negotiation or protocol fallback;
 - automatic V3-to-V1 migration;
 - plaintext or private-key storage inside serialized envelopes;
