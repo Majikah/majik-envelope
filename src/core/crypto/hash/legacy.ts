@@ -1,18 +1,22 @@
 import { HASH_ALGORITHM_ID, MajikHash } from "./majik-hash.js";
 import type { HashAlgorithmId } from "./registry.js";
 
+/** @deprecated Use MajikHash.digest or the incremental MajikHash writer. */
 export function sha256Bytes(input: Uint8Array): Uint8Array {
   return MajikHash.digest(input, HASH_ALGORITHM_ID.SHA_256).toBytes();
 }
+/** @deprecated Legacy SHA-256 string helper retained for compatibility. */
 export function hashContent(content: Uint8Array | string): Uint8Array {
   return MajikHash.digest(content, HASH_ALGORITHM_ID.SHA_256).toBytes();
 }
+/** @deprecated Use MajikHash.digest with an explicit registered algorithm. */
 export function hashContentWithAlgorithm(
   content: Uint8Array | string,
   alg: HashAlgorithmId = HASH_ALGORITHM_ID.SHA_256,
 ): MajikHash {
   return MajikHash.digest(content, alg);
 }
+/** @internal Encode digest bytes as standard padded Base64 for legacy values. */
 export function bytesToBase64(bytes: Uint8Array): string {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
   let out = "";
@@ -25,6 +29,7 @@ export function bytesToBase64(bytes: Uint8Array): string {
   }
   return out;
 }
+/** @internal Decode a legacy Base64 digest value. */
 export function base64ToBytes(value: string): Uint8Array {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
   if (typeof value !== "string" || value.length % 4 !== 0 ||
