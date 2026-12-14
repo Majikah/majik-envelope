@@ -153,6 +153,41 @@ describe("MJKMSG V1 encryption and distribution", () => {
     expect(await decryptMJKMSGV1({ envelope, recipient: identityB.privateInput })).toEqual(plaintext);
   });
 
+  it("uses the selected KEM for every independent per-recipient envelope", async () => {
+    const recipientA = identityFrom(
+      accountA,
+      "identity-fingerprint-a-ml-kem-1024",
+      "muid:recipient-a-ml-kem-1024",
+      KeyId.ML_KEM_1024,
+    );
+    const recipientB = identityFrom(
+      accountB,
+      "identity-fingerprint-b-ml-kem-1024",
+      "muid:recipient-b-ml-kem-1024",
+      KeyId.ML_KEM_1024,
+    );
+    const plaintext = encoder.encode("per-recipient ML-KEM-1024 profile");
+    const envelopes = await encryptMJKMSGV1PerRecipient({
+      recipients: [recipientA.publicInput, recipientB.publicInput],
+      plaintext,
+      kemKeyId: KeyId.ML_KEM_1024,
+    });
+
+    expect(envelopes).toHaveLength(2);
+    for (const envelope of envelopes) {
+      expect(envelope.recipients[0]!.kemKeyId).toBe(KeyId.ML_KEM_1024);
+      expect(envelope.suiteId).toContain("ml-kem-1024-x25519");
+    }
+    expect(await decryptMJKMSGV1({
+      envelope: envelopes[0]!,
+      recipient: recipientA.privateInput,
+    })).toEqual(plaintext);
+    expect(await decryptMJKMSGV1({
+      envelope: envelopes[1]!,
+      recipient: recipientB.privateInput,
+    })).toEqual(plaintext);
+  });
+
   it("creates isolated one-recipient envelopes with fresh IDs and ciphertexts", async () => {
     const plaintext = encoder.encode("independent delivery payload");
     const envelopes = await encryptMJKMSGV1PerRecipient({
