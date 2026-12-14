@@ -77,7 +77,7 @@ function resolveLimits(limits: DeterministicCborLimits = {}): ResolvedLimits {
     values[key] = descriptor.value;
   }
 
-  const resolved = {} as ResolvedLimits;
+  const resolved = {} as { -readonly [K in keyof ResolvedLimits]: ResolvedLimits[K] };
   for (const name of Object.keys(defaults) as (keyof ResolvedLimits)[]) {
     const value = values[name] === undefined ? defaults[name] : values[name];
     if (
