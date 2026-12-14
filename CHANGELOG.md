@@ -1,26 +1,31 @@
 # Changelog
 
-All notable changes to Majik Envelope are documented here.
+All notable package changes are documented here.
 
-## 0.4.0 — 2026-12-14
+## 1.0.0 — 2026-12-14
 
-### Breaking changes
+First stable major release of Majik Envelope and the MJKMSG V1 public API.
 
-- Replace the previous legacy V3-writing root API with the MJKMSG V1 deterministic-CBOR facade.
-- Replace legacy binary/scanner serializer names with `toMJKMSG()`, `fromMJKMSG()`, `toMJKMSGString()`, and `fromMJKMSGString()`.
-- V1 encryption now accepts normalized identity/public-key data and `Uint8Array` plaintext. Text callers must declare `contentEncoding: "utf-8"`.
-- Move historical V3 handling to the read-only `MajikEnvelopeV3` compatibility adapter and the `parseMJKMSG*` dispatch functions.
+### Protocol and API
 
-### Added
+- Make MJKMSG V1 the default and only new-format writer.
+- Add deterministic-CBOR native .mjkmsg serialization and the canonical scanner transport through toMJKMSG(), fromMJKMSG(), toMJKMSGString(), and fromMJKMSGString().
+- Add shared and per-recipient delivery modes using ML-KEM-768, HKDF-SHA-256, AES-256-GCM, and SHA-256.
+- Accept normalized recipient identity/key inputs and Uint8Array plaintext; UTF-8 is explicitly declared in the authenticated content descriptor.
+- Add strict version dispatch and the read-only MajikEnvelopeV3 adapter.
+- Preserve legacy V3 binary and scanner reading/decryption and add historical V3 JSON cache restoration through MajikEnvelopeV3.fromJSON().
+- Ignore the historical optional cached-plaintext field during V3 JSON restoration.
 
-- Shared and per-recipient V1 distribution, deterministic CBOR serialization, and the Node-only `mjkmsg` CLI.
-- Read-only V3 JSON restoration through `MajikEnvelopeV3.fromJSON()`, in addition to binary and scanner parsing.
-- V3 JSON restoration intentionally ignores the historical optional cached-plaintext property and requires decryption from the stored ciphertext.
+### Developer experience and documentation
+
+- Add the consolidated API_REFERENCE.md, SECURITY.md, and CLI_REFERENCE.md.
+- Consolidate the normative protocol and exact V1 wire profile in MJKMSG_SPEC.md.
+- Improve source JSDoc for public classes, types, interfaces, handlers, registries, and methods.
+- Update the Node.js mjkmsg CLI version output to 1.0.0.
 
 ### Compatibility and security
 
-- Historical V3 binary and scanner envelopes remain readable and decryptable.
-- V3 JSON cache/chat payloads can be restored with `MajikEnvelopeV3.fromJSON()`.
-- V1 and V3 remain separate formats; malformed V1 data is never retried as V3.
-- Automated test success is not an independent cryptographic audit. Complete independent review before making production-readiness claims.
-
+- The 1.0.0 package root writes MJKMSG V1; historical V3 is read-only.
+- Unknown versions, suites, and malformed input fail closed; there is no parser fallback or downgrade.
+- Structural inspection is not cryptographic authentication.
+- An independent cryptographic review remains required before production-readiness claims.
