@@ -65,14 +65,14 @@
     "release:check": "npm run typecheck && npm test && npm run build && npm pack --dry-run"
   },
   "dependencies": {
-    "@bokuweb/zstd-wasm": "^0.0.27",
+    "@bokuweb/zstd-wasm": "^0.0.28",
     "@majikah/majik-contact": "^1.0.0",
     "@majikah/majik-key": "^1.4.0",
     "@noble/hashes": "^2.5.0",
     "@stablelib/aes": "^2.0.1",
     "@stablelib/gcm": "^2.0.1",
-    "fflate": "^0.8.3",
-    "@structured-world/structured-zstd": "^0.4.4"
+    "@structured-world/structured-zstd": "^0.5.0",
+    "fflate": "^0.8.3"
   },
   "devDependencies": {
     "@types/node": "^26.6.4",
