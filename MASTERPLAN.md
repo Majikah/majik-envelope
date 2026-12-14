@@ -81,7 +81,8 @@ The frozen initial suite uses ML-KEM-768, HKDF-SHA-256, AES-256-GCM, and SHA-256
 | 4 | Deterministic CBOR, V1 schema, transcript, header, and conformance vectors | Canonical encoding and negative vectors pass |
 | 5 | V1 encryption/decryption and shared/per-recipient distribution | Real-primitive round trips and recipient-isolation tests pass |
 | 6 | Public facade, V3 legacy reader, serialization APIs, and mjkmsg CLI | API, CLI, compatibility, security, and release checks pass |
-| 7 | Majik Message integration and release preparation | Consumer integration passes; package 1.0.0 is release-ready |
+| 7 | Package 0.4.0 release boundary and V3 JSON compatibility | Breaking V1 API is versioned, migration guidance is published, and legacy V3 JSON cache payloads remain readable |
+| 8 | Majik Message integration and application release preparation | Consumer integration passes against the published 0.4.0 package; independent review remains a release gate |
 
 PRs may be split further if a change becomes too large. Do not collapse cryptographic implementation, wire-format definition, and consumer migration into one unreviewable change.
 
