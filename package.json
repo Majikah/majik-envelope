@@ -60,7 +60,6 @@
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "prepublishOnly": "npm run build",
-    "package": "npm run build && npm version patch && git push && git push --tags",
     "test": "vitest run",
     "test:watch": "vitest",
     "release:check": "npm run typecheck && npm test && npm run build && npm pack --dry-run"
