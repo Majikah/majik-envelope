@@ -77,17 +77,20 @@ This checklist is the execution tracker for [MASTERPLAN.md](./MASTERPLAN.md). Ch
 
 ## PR 6 — Facade, legacy reader, and CLI
 
-- [ ] Implement MajikEnvelope public facade around protocol dispatch.
-- [ ] Add encrypt, decrypt, encryptShared, and encryptPerRecipient APIs as appropriate to the final public contract.
-- [ ] Add toCBOR/fromCBOR.
-- [ ] Add toMJKMSGString/fromMJKMSGString.
-- [ ] Ensure serialization never includes cached plaintext or secret material.
-- [ ] Isolate the existing V3 implementation as a read-only compatibility adapter.
-- [ ] Add protocol version dispatch with no downgrade or algorithm fallback.
-- [ ] Implement the Node-only mjkmsg CLI and cli-core operations.
-- [ ] Add encrypt, decrypt, inspect, validate, convert, algorithms, and help commands.
-- [ ] Add hidden passphrase input, bounded IO, atomic writes, safe overwrite rules, JSON output, and exit-code tests.
-- [ ] Add release:check and npm pack dry-run.
+- [x] Implement the public MJKMSG V1 `MajikEnvelope` facade around explicit protocol dispatch.
+- [x] Add `encrypt`, `encryptShared`, `encryptPerRecipient`, `decrypt`, and UTF-8 text convenience APIs.
+- [x] Add `toMJKMSG` / `fromMJKMSG` for canonical native envelope bytes; do not expose `toCBOR` / `fromCBOR`.
+- [x] Add `toMJKMSGString` / `fromMJKMSGString` for scanner representations.
+- [x] Ensure V1 envelope serialization never includes cached plaintext or private/derived key material.
+- [x] Isolate V3 as a read-only compatibility adapter with parsing, inspection, byte-preserving serialization, and decryption only.
+- [x] Add explicit binary/scanner dispatch for V1 and legacy V3 with no downgrade or fallback.
+- [x] Implement the Node-only `mjkmsg` CLI and separate cli-core operations.
+- [x] Add encrypt, decrypt, inspect, validate, convert, algorithms, help, and version commands.
+- [x] Add hidden TTY passphrase prompts, environment/stdin passphrase sources, bounded file IO, atomic writes, and safe overwrite rules.
+- [x] Add machine-readable JSON results and stable usage/operation/cancellation exit-code handling.
+- [x] Add real-account CLI integration tests for encrypt, inspect, validate, convert, and decrypt.
+- [x] Add the consolidated root `MJKMSG_SPEC.md` format specification, alongside the exact V1 wire specification.
+- [x] Add package `bin` metadata for `mjkmsg` and a package dry-run CI step.
 
 ## PR 7 — Majik Message and release
 

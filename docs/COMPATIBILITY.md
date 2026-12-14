@@ -1,68 +1,73 @@
 # MJKMSG Compatibility and Migration
 
-**Status:** Compatibility policy for the modernization  
-**New protocol writers:** V1 only  
+**Status:** Implemented V1 public facade and read-only V3 compatibility adapter  
+**New protocol writer:** V1 only  
 **Reserved new protocol:** V2  
-**Legacy boundary:** Existing V3 isolated; becomes read-only at the V1 facade cutover
+**Legacy boundary:** V3 is readable/decryptable but no longer writable through the package root API
 
 ## 1. Protocol matrix
 
-| Format | Current writer | New SDK reader | Notes |
+| Format | Package-root writer | Package-root reader | Notes |
 |---|---|---|---|
-| Legacy V3 (0.3.x) | Yes through the transitional 0.3.x facade; no after V1 cutover | Yes, through isolated adapter | Existing 1-byte version + 32-byte fingerprint + JSON payload layout |
-| MJKMSG V1 | Yes | Yes | Canonical deterministic-CBOR envelope |
+| Legacy V3 (0.3.x) | No; the old writer is no longer exported from the root API | Yes, through `MajikEnvelopeV3` | One-byte version 3 + 32-byte fingerprint + JSON payload |
+| MJKMSG V1 | Yes; the default writer | Yes; strict deterministic-CBOR parser | Canonical .mjkmsg bytes |
 | MJKMSG V2 | No | No until specified | Reserved for a future protocol generation |
 
-V1 and V2 are the only planned new protocol generations. The legacy V3 adapter is compatibility code, not a third active generation.
+V1 and V2 are the only planned new protocol generations. Legacy V3 is compatibility code, not a third active generation.
 
 ## 2. V3 legacy behavior
 
-The existing 0.3.x implementation writes the legacy scanner prefix followed by Base64 of a binary envelope containing:
+The historical 0.3.x implementation wrote a scanner string with the MJKMSG prefix followed by Base64 of a binary envelope containing:
 
 - one protocol version byte (value 3);
 - a fixed 32-byte fingerprint field;
 - a JSON payload containing the AES-GCM nonce, ciphertext, and ML-KEM recipient encapsulation/wrapping data.
 
-The current 0.3.x public facade continues to expose the existing V3 writer during the migration window. That implementation is now physically isolated under protocol/legacy/v3 and is not a foundation for new protocol work. When the V1 writer becomes the public default, the V3 writer is retired and only V3 parsing/decryption remains available in the legacy handler. V3 is not modified to accommodate V1 semantics.
+The V3 implementation remains isolated under `src/protocol/legacy/v3/`. The package root no longer exports its historical writer. The public `MajikEnvelopeV3` compatibility adapter exposes only V3 parsing, metadata inspection, byte-preserving serialization, and decryption.
 
-The current repository tests generate legacy V3 envelopes at runtime. These tests are valuable, but they are not provenance-backed binary artifacts from an archived published package build. A real historical fixture should be added only when its exact source release, generation path, byte length, digest, and successful decrypt identity can be recorded.
+The current repository's V3 tests generate legacy envelopes at runtime. These tests are useful, but they are not provenance-backed binary artifacts from an archived published package build. A historical fixture should be added only when its exact source release, generation path, byte length, digest, and successful decrypt identity can be recorded.
 
 Never fabricate a historical V3 fixture by changing the version byte of a V1 envelope or another protocol.
 
 ## 3. Dispatch rules
 
-1. Scanner input is prefix-validated and Base64-decoded under strict size bounds.
-2. Native .mjkmsg input is parsed as exactly one deterministic-CBOR envelope.
-3. The canonical parser validates the magic and reads the declared protocol version.
-4. The dispatcher selects one handler for that version.
-5. Parse, key, authentication, content validation, or decompression failure is returned to the caller. It does not trigger a retry under another protocol.
-6. Unknown versions and unknown suites fail closed.
+1. Scanner input is prefix-validated and decoded as canonical padded Base64 under a size bound.
+2. A binary input whose first byte is 0x03 is routed to the legacy V3 parser.
+3. Other binary input is parsed only as the MJKMSG V1 deterministic-CBOR representation. The V1 parser checks its magic, protocol version, schema version, and closed schema.
+4. Legacy versions 1 and 2 and unknown/new versions are rejected.
+5. Parse, key, authentication, content validation, or decompression failure is returned to the caller. It never triggers a retry under another protocol.
 
-A V1 parse failure must never be retried as legacy V3. A V3 decrypt failure must never cause a V1 interpretation.
+A malformed V1 envelope must never be retried as legacy V3. A V3 decrypt failure must never cause a V1 interpretation.
 
 ## 4. Serialization compatibility
 
-The V1 scanner string is a standard padded Base64 representation of the exact V1 CBOR bytes. The .mjkmsg file stores those bytes directly.
+The canonical V1 native representation is exactly one deterministic-CBOR map and is stored directly in a `.mjkmsg` file. Its scanner representation is `~*$MJKMSG:<standard-padded-base64>`, where the decoded bytes are exactly the native MJKMSG bytes.
 
-The new facade provides toCBOR/fromCBOR and toMJKMSGString/fromMJKMSGString. The old toScannerString method is not the canonical new API. If a deprecated alias is temporarily retained for application migration, it must delegate to the new method without changing the wire bytes and have a documented removal version.
+The V1 facade methods are:
 
-Encrypted-envelope JSON serialization must not contain plaintext, secret keys, or unwrapped CEKs. Legacy V3 JSON representations are handled only by the compatibility adapter and must be validated as untrusted input.
+- `toMJKMSG()` / `MajikEnvelope.fromMJKMSG(bytes)` for native binary bytes;
+- `toMJKMSGString()` / `MajikEnvelope.fromMJKMSGString(value)` for V1 scanner strings.
+
+There are deliberately no public `toCBOR()` or `fromCBOR()` methods. CBOR is the underlying encoding, while MJKMSG is the application format.
+
+For code that must read both generations, use `parseMJKMSG()` or `parseMJKMSGString()`. These return a discriminated result with version 1 or version 3 and do not downgrade after a selected parser fails.
+
+Encrypted-envelope serialization never includes plaintext, KEM secret keys, KEM shared secrets, CEKs, or derived wrapping keys. Legacy V3 plaintext caches are not exposed through the read-only adapter.
 
 ## 5. Majik Message migration
 
-Majik Message currently consumes MajikEnvelope, MessageEnvelope, the legacy scanner string, binary blobs, and serialized JSON in different code paths.
+Majik Message should:
 
-The downstream migration must:
-
-- move recipient and identity construction to normalized Majik Key-compatible input types;
-- replace toScannerString with toMJKMSGString;
-- use the new canonical CBOR parser for native .mjkmsg and scanner representations;
-- update the envelope cache to store complete CBOR bytes and metadata without plaintext;
-- keep V3 decryption available for existing stored/scanned messages;
+- move recipient and decryption identity construction to normalized Majik Key-compatible V1 input types;
+- replace old scanner serialization calls with `toMJKMSGString()`;
+- use `parseMJKMSG()` / `parseMJKMSGString()` when both V1 and stored V3 messages must be supported;
+- use `MajikEnvelope.fromMJKMSG()` when the caller requires V1-only parsing;
+- update envelope caches to store complete MJKMSG bytes and metadata without plaintext;
+- retain V3 decryption for historical scanned/stored messages;
 - test both old and new message representations;
-- avoid silently rewriting or migrating saved envelopes during ordinary parsing.
+- avoid silently rewriting saved envelopes during ordinary parsing.
 
-A future explicit migration operation may decrypt a legacy V3 message and re-encrypt it as V1, but it must be an explicit caller action and must report that it creates a new envelope with new cryptographic material.
+A future migration operation may decrypt a legacy V3 message and re-encrypt it as V1, but it must be an explicit caller action and must report that it creates a new envelope with new cryptographic material.
 
 ## 6. Compatibility evidence
 
@@ -72,13 +77,12 @@ Tests should distinguish:
 - test-generated compatibility vectors;
 - current writer/reader round trips.
 
-Generated vectors validate current implementation paths but do not independently prove compatibility with historic application data. Fixture manifests should record protocol version, generating package and source commit, exact bytes and digest, test identity identifiers, and successful decryption before acceptance.
+Generated vectors validate current implementation paths but do not independently prove compatibility with historical application data. Fixture manifests should record protocol version, generating package and source commit, exact bytes and digest, test identity identifiers, and successful decryption before acceptance.
 
-## 7. Public API migration
+## 7. Public API policy
 
-The new API is centered on MajikEnvelope. The serializer names are:
+The public root `MajikEnvelope` class always creates MJKMSG V1 envelopes. The old V3 writer is not part of the supported root API. Direct imports from internal implementation paths are not a compatibility contract.
 
-- toCBOR / fromCBOR;
-- toMJKMSGString / fromMJKMSGString.
+`MajikEnvelopeV3` is a read-only compatibility adapter. It does not expose `encrypt()`, mutable payload access, or plaintext serialization.
 
-Do not preserve unrelated old parser aliases or duplicate wrapper classes solely for naming continuity. Any temporary source-compatibility alias should be small, deprecated, covered by tests, and removed on the declared major-version schedule.
+Structural parsing and `inspect()` do not authenticate ciphertext. Only successful decryption under the appropriate recipient key material establishes envelope AEAD authentication. Neither V1 nor V3 sender metadata is proof of authorship.
