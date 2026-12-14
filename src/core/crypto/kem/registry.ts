@@ -5,11 +5,13 @@ import { ML_KEM_768_HANDLER } from "./ml-kem-768.js";
 import type { KEMHandler } from "./handler.js";
 
 export /** Options controlling construction of the immutable KEM handler registry. */
+/** Options controlling construction of the immutable KEM handler registry. */
 interface KEMHandlerRegistryOptions {
   readonly allowExperimental?: boolean;
 }
 
 /** Immutable KEM registry validated against Majik Key metadata. */
+/** Immutable registry that validates KEM identifiers, sizes, and operations. */
 /** Immutable registry that validates KEM identifiers, sizes, and operations. */
 export class KEMHandlerRegistry extends ImmutableHandlerRegistry<KEMHandler> {
   constructor(handlers: readonly KEMHandler[], options: KEMHandlerRegistryOptions = {}) {
@@ -47,5 +49,6 @@ export class KEMHandlerRegistry extends ImmutableHandlerRegistry<KEMHandler> {
     super(handlers, (handler) => handler.keyId, "KEM");
   }
 }
+/** Built-in immutable KEM registry, including ML-KEM-768. */
 /** Built-in immutable KEM registry, including ML-KEM-768. */
 export const KEM_HANDLER_REGISTRY = new KEMHandlerRegistry([ML_KEM_768_HANDLER]);
