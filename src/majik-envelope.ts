@@ -254,6 +254,9 @@ export class MajikEnvelope {
         identityFingerprint: recipient.identityFingerprint,
         identityPublicKey: recipient.identityPublicKey,
         kemKeyId: recipient.kemKeyId,
+        keyAgreementKeyId: "classic:x25519",
+        keyAgreementPublicKey: encodeBase64(recipient.keyAgreementPublicKey),
+        keyAgreementEphemeralPublicKey: encodeBase64(recipient.keyAgreementEphemeralPublicKey),
       })),
       content: {
         contentType: this.#envelope.content.contentType,
