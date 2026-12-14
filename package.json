@@ -1,7 +1,7 @@
 {
   "name": "@majikah/majik-envelope",
   "type": "module",
-  "description": "MJKMSG V1 hybrid encrypted-message envelopes with selectable ML-KEM-512/768/1024, X25519, HKDF-SHA-256, AES-256-GCM, and multi-recipient distribution.",
+  "description": "MJKMSG hybrid encrypted-message envelopes with selectable ML-KEM-512/768/1024, X25519, HKDF-SHA-256, AES-256-GCM, and multi-recipient distribution.",
   "version": "1.0.0",
   "license": "Apache-2.0",
   "author": "Zelijah",
