@@ -65,7 +65,7 @@ The envelope format does not provide replay prevention. Applications must implem
 
 ### Forward secrecy
 
-Encryption to a recipient's long-term KEM public key does not provide forward secrecy against later compromise of the matching long-term secret key. Recipient key rotation and lifecycle policy are application responsibilities.
+Each envelope uses a fresh ephemeral X25519 sender key, but the resulting shared secret is combined with a static recipient X25519 key and the recipient's long-term ML-KEM key. Decryption therefore still relies on long-term recipient private keys; later compromise of the corresponding key material can expose recorded envelopes. This is not full forward secrecy. Recipient key rotation and lifecycle policy remain application responsibilities.
 
 ### Recipient privacy
 
