@@ -8,6 +8,7 @@ import {
   KEM_HANDLER_REGISTRY,
   KEY_DERIVATION_HANDLER_REGISTRY,
   MJKMSG_V1_DEFAULT_SUITE,
+  MJKMSG_V1_CRYPTO_SUITE_REGISTRY,
 } from "../core/crypto/index.js";
 import { parseMJKMSGInput } from "../protocol/dispatch.js";
 import type { ParsedMJKMSG } from "../protocol/dispatch.js";
@@ -35,6 +36,8 @@ const utf8 = new TextEncoder();
 export interface CommandOptions {
   /** Repeatable recipient account file paths for encrypt. */
   readonly recipients?: readonly string[];
+  /** Majik Key KEM ID to use for every recipient; defaults to ML-KEM-768. */
+  readonly kemKeyId?: KeyId;
   /** Encryption distribution strategy; defaults to shared. */
   readonly distribution?: "shared" | "per-recipient";
   /** Output file path or per-recipient output directory. */
@@ -150,7 +153,7 @@ export async function runEncrypt(input: string, options: CommandOptions): Promis
     for (const path of recipientPaths) {
       const key = await loadMajikKey(path);
       loadedRecipients.push(key);
-      recipientInputs.push(toMJKMSGRecipient(key));
+      recipientInputs.push(toMJKMSGRecipient(key, options.kemKeyId ?? KeyId.ML_KEM_768));
     }
 
     let sender: { identityFingerprint: string; identityPublicKey: string } | null = null;
@@ -166,6 +169,7 @@ export async function runEncrypt(input: string, options: CommandOptions): Promis
       recipients: recipientInputs,
       plaintext,
       sender,
+      kemKeyId: options.kemKeyId ?? KeyId.ML_KEM_768,
       contentType: options.contentType ?? "application/octet-stream",
       contentEncoding: options.utf8 ? "utf-8" as const : "opaque" as const,
       ...(options.compress ? { compression: { algorithm: "compression:zstd" as const } } : {}),
@@ -182,6 +186,8 @@ export async function runEncrypt(input: string, options: CommandOptions): Promis
           command: "encrypt",
           message: "Created a canonical MJKMSG V1 shared envelope.",
           version: 1,
+          kemKeyId: envelope.data.recipients[0]!.kemKeyId,
+          suiteId: envelope.suiteId,
           distribution,
           output: published,
           recipients: envelope.recipientCount,
@@ -219,6 +225,8 @@ export async function runEncrypt(input: string, options: CommandOptions): Promis
       command: "encrypt",
       message: "Created independent one-recipient MJKMSG V1 envelopes.",
       version: 1,
+      kemKeyId: options.kemKeyId ?? KeyId.ML_KEM_768,
+      suiteId: envelopes[0]?.suiteId,
       distribution,
       outputDirectory: directory,
       recipients: outputs.length,
@@ -226,7 +234,10 @@ export async function runEncrypt(input: string, options: CommandOptions): Promis
     };
   } finally {
     plaintext.fill(0);
-    for (const inputRecipient of recipientInputs) inputRecipient.kemPublicKey.fill(0);
+    for (const inputRecipient of recipientInputs) {
+      inputRecipient.kemPublicKey.fill(0);
+      inputRecipient.keyAgreementPublicKey.fill(0);
+    }
     for (const key of loadedRecipients) lockMajikKey(key);
     if (senderKey) lockMajikKey(senderKey);
   }
@@ -242,8 +253,9 @@ export async function runDecrypt(input: string, options: CommandOptions): Promis
     let plaintext: Uint8Array | undefined;
     try {
       if (parsedInput.parsed.version === 1) {
+        const suite = MJKMSG_V1_CRYPTO_SUITE_REGISTRY.require(parsedInput.parsed.envelope.suiteId);
         plaintext = await parsedInput.parsed.envelope.decrypt(
-          toMJKMSGDecryptionIdentity(loadedKey),
+          toMJKMSGDecryptionIdentity(loadedKey, suite.kemKeyId),
         );
       } else {
         const identity: MajikIdentity = {
@@ -361,15 +373,16 @@ export async function runAlgorithms(): Promise<CliResult> {
   return {
     ok: true,
     command: "algorithms",
-    message: "Cryptographic handlers and approved MJKMSG V1 suites.",
+    message: "Cryptographic handlers and approved MJKMSG V1 KEM/X25519 suites.",
     algorithms: {
       kem: KEM_HANDLER_REGISTRY.list().map((handler) => handler.keyId),
       encryption: ENCRYPTION_HANDLER_REGISTRY.list().map((handler) => handler.id),
       kdf: KEY_DERIVATION_HANDLER_REGISTRY.list().map((handler) => handler.id),
       hashes: HASH_HANDLER_REGISTRY.list().map((handler) => handler.id),
       compression: COMPRESSION_CODEC_REGISTRY.list().map((handler) => handler.alg),
-      suites: [MJKMSG_V1_DEFAULT_SUITE.id],
+      suites: MJKMSG_V1_CRYPTO_SUITE_REGISTRY.list().map((suite) => suite.id),
       defaultSuite: MJKMSG_V1_DEFAULT_SUITE.id,
+      keyAgreement: [KeyId.X25519],
       distributionModes: ["shared", "per-recipient"],
       writableProtocolVersions: [1],
       readableProtocolVersions: [1, 3],
