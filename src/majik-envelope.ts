@@ -1,4 +1,5 @@
 import { MajikEnvelopeError } from "./core/error.js";
+import { MJKMSG_V1_CRYPTO_SUITE_REGISTRY } from "./core/crypto/suites/index.js";
 import {
   decryptMJKMSGV1,
   encryptMJKMSGV1PerRecipient,
@@ -105,6 +106,16 @@ export class MajikEnvelope {
   /** Immutable cryptographic suite selected for this envelope. */
   get suiteId(): string {
     return this.#envelope.suiteId;
+  }
+
+  /** KEM algorithm selected by this envelope's immutable V1 suite. */
+  get kemKeyId(): MJKMSGV1Envelope["recipients"][number]["kemKeyId"] {
+    return this.#envelope.recipients[0]!.kemKeyId;
+  }
+
+  /** Key-agreement algorithm selected by this envelope's immutable V1 suite. */
+  get keyAgreementKeyId(): string {
+    return MJKMSG_V1_CRYPTO_SUITE_REGISTRY.require(this.#envelope.suiteId).keyAgreementKeyId;
   }
 
   /** Shared or per-recipient content-key distribution mode. */
@@ -254,7 +265,7 @@ export class MajikEnvelope {
         identityFingerprint: recipient.identityFingerprint,
         identityPublicKey: recipient.identityPublicKey,
         kemKeyId: recipient.kemKeyId,
-        keyAgreementKeyId: "classic:x25519",
+        keyAgreementKeyId: this.keyAgreementKeyId,
         keyAgreementPublicKey: encodeBase64(recipient.keyAgreementPublicKey),
         keyAgreementEphemeralPublicKey: encodeBase64(recipient.keyAgreementEphemeralPublicKey),
       })),
