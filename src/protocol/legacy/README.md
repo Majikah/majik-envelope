@@ -1,10 +1,12 @@
 # Legacy Protocol Boundary
 
-This directory contains only compatibility code required to keep previously generated Majik Envelope data readable during the MJKMSG modernization.
+This directory contains the isolated compatibility implementation for previously generated Majik Envelope data.
 
-- `message-envelope.ts` is the legacy scanner/binary inspection wrapper used by existing Majik Message integrations.
-- `v3/` contains the existing version-3 writer/reader implementation and its historical dependencies.
+- message-envelope.ts is a deprecated low-level legacy binary/scanner inspection wrapper. New integrations should use parseMJKMSG(), parseMJKMSGString(), or parseMJKMSGInput().
+- v3/ contains the historical V3 payload implementation and primitive adapters. It is retained only to preserve decryption compatibility and to support compatibility tests.
+- The package-root MajikEnvelopeV3 adapter is read-only. It exposes parsing, metadata inspection, byte-preserving serialization, and decryption, but no V3 writer operation.
+- MajikEnvelopeV3.fromJSON() accepts the historical V3 JSON cache shape and ignores its optional plaintext property.
 
-The V3 writer remains available through the transitional root `MajikEnvelope` export while the package is migrated. Once the MJKMSG V1 facade is implemented and becomes the public default, V3 must be read-only. Do not add new protocol features, algorithms, or payload fields here.
+Do not add new protocol features, algorithms, or payload fields here. MJKMSG V1 is the only new-format writer; new behavior belongs under src/protocol/v1/ and must follow the normative MJKMSG_SPEC.md.
 
-New encryption behavior belongs under `src/protocol/v1/` and must use the handler and suite architecture described in the MJKMSG specifications.
+Internal modules under v3/ are not a supported package-root API. Their historical writer is retained for regression tests and compatibility implementation only.
