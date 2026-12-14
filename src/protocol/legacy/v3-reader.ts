@@ -85,6 +85,7 @@ export class MajikEnvelopeV3 {
     return Uint8Array.from(this.#binary);
   }
 
+  /** Return the original V3 bytes in the canonical historical scanner wrapper. */
   toMJKMSGString(): string {
     return PREFIX + encodeBase64(this.#binary);
   }
