@@ -21,6 +21,32 @@ interface TestIdentity {
   readonly privateInput: MJKMSGV1RecipientPrivateKey;
 }
 
+function identityFrom(
+  account: Awaited<ReturnType<typeof getTestKey>>,
+  fingerprint: string,
+  identityPublicKey: string,
+  kemKeyId: KeyId,
+): TestIdentity {
+  const kemPublicKey = account.getPublicKey(kemKeyId);
+  const kemSecretKey = account.getPrivateKey(kemKeyId);
+  const keyAgreementPublicKey = account.getPublicKey(KeyId.X25519);
+  const keyAgreementSecretKey = account.getPrivateKey(KeyId.X25519);
+  const publicInput: MJKMSGV1RecipientPublicKey = {
+    identityFingerprint: fingerprint,
+    identityPublicKey,
+    kemPublicKey,
+    keyAgreementPublicKey,
+  };
+  return {
+    publicInput,
+    privateInput: {
+      ...publicInput,
+      kemSecretKey,
+      keyAgreementSecretKey,
+    },
+  };
+}
+
 describe("MJKMSG V1 encryption and distribution", () => {
   let accountA: Awaited<ReturnType<typeof getTestKey>>;
   let accountB: Awaited<ReturnType<typeof getTestKey>>;
@@ -29,39 +55,11 @@ describe("MJKMSG V1 encryption and distribution", () => {
 
   beforeAll(async () => {
     [accountA, accountB] = await Promise.all([
-      getTestKey("mjkmsg-v1-encryption-a"),
-      getTestKey("mjkmsg-v1-encryption-b"),
+      getTestKey("mjkmsg-v1-encryption-a", [KeyId.ML_KEM_512, KeyId.ML_KEM_1024]),
+      getTestKey("mjkmsg-v1-encryption-b", [KeyId.ML_KEM_512, KeyId.ML_KEM_1024]),
     ]);
-    const publicA = accountA.getPublicKey(KeyId.ML_KEM_768);
-    const secretA = accountA.getPrivateKey(KeyId.ML_KEM_768);
-    const publicB = accountB.getPublicKey(KeyId.ML_KEM_768);
-    const secretB = accountB.getPrivateKey(KeyId.ML_KEM_768);
-    identityA = {
-      publicInput: {
-        identityFingerprint: "identity-fingerprint-a",
-        identityPublicKey: "muid:recipient-a",
-        kemPublicKey: publicA,
-      },
-      privateInput: {
-        identityFingerprint: "identity-fingerprint-a",
-        identityPublicKey: "muid:recipient-a",
-        kemPublicKey: publicA,
-        kemSecretKey: secretA,
-      },
-    };
-    identityB = {
-      publicInput: {
-        identityFingerprint: "identity-fingerprint-b",
-        identityPublicKey: "muid:recipient-b",
-        kemPublicKey: publicB,
-      },
-      privateInput: {
-        identityFingerprint: "identity-fingerprint-b",
-        identityPublicKey: "muid:recipient-b",
-        kemPublicKey: publicB,
-        kemSecretKey: secretB,
-      },
-    };
+    identityA = identityFrom(accountA, "identity-fingerprint-a", "muid:recipient-a", KeyId.ML_KEM_768);
+    identityB = identityFrom(accountB, "identity-fingerprint-b", "muid:recipient-b", KeyId.ML_KEM_768);
   }, 30_000);
 
   afterAll(() => {
@@ -83,6 +81,10 @@ describe("MJKMSG V1 encryption and distribution", () => {
     });
 
     expect(envelope.distributionMode).toBe("shared");
+    expect(envelope.suiteId).toContain("ml-kem-768-x25519");
+    expect(envelope.recipients[0]!.kemKeyId).toBe(KeyId.ML_KEM_768);
+    expect(envelope.recipients[0]!.keyAgreementPublicKey).toEqual(identityA.publicInput.keyAgreementPublicKey);
+    expect(envelope.recipients[0]!.keyAgreementEphemeralPublicKey).toHaveLength(32);
     expect(envelope.recipients).toHaveLength(1);
     expect(envelope.recipients[0]!.wrapping.ciphertext.byteLength).toBe(48);
     expect(envelope.recipients[0]!.kemKeyFingerprint.byteLength).toBe(32);
@@ -98,6 +100,40 @@ describe("MJKMSG V1 encryption and distribution", () => {
       recipient: identityA.privateInput,
     });
     expect(decrypted).toEqual(plaintext);
+  });
+
+  it("selects ML-KEM-512 and ML-KEM-1024 when the recipient Majik Key has those keypairs", async () => {
+    for (const kemKeyId of [KeyId.ML_KEM_512, KeyId.ML_KEM_1024]) {
+      const recipient = identityFrom(
+        accountA,
+        "identity-fingerprint-" + kemKeyId,
+        "muid:" + kemKeyId,
+        kemKeyId,
+      );
+      const plaintext = encoder.encode("selected KEM profile: " + kemKeyId);
+      const envelope = await encryptMJKMSGV1Shared({
+        recipients: [recipient.publicInput],
+        plaintext,
+        kemKeyId,
+        contentType: "text/plain",
+        contentEncoding: "utf-8",
+      });
+      expect(envelope.data.recipients[0]!.kemKeyId).toBe(kemKeyId);
+      expect(envelope.suiteId).toContain(kemKeyId.split(":")[1]);
+      expect(await decryptMJKMSGV1({
+        envelope,
+        recipient: recipient.privateInput,
+      })).toEqual(plaintext);
+    }
+  });
+
+  it("rejects a requested KEM that conflicts with an explicitly selected suite", async () => {
+    await expect(encryptMJKMSGV1Shared({
+      recipients: [identityA.publicInput],
+      plaintext: encoder.encode("conflicting profile"),
+      kemKeyId: KeyId.ML_KEM_512,
+      suiteId: "suite:mjkmsg-v1-ml-kem-768-x25519-hkdf-sha256-aes-256-gcm-sha-256-v1",
+    })).rejects.toThrow(/does not match the selected MJKMSG V1 suite/);
   });
 
   it("wraps one CEK independently for each shared-mode recipient", async () => {
