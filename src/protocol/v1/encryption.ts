@@ -357,11 +357,17 @@ function normalizeRecipientInputs(
         "recipients[" + index + "].kemPublicKey",
         4096,
       );
-      const keyAgreementPublicKey = snapshotBytes(
-        record.keyAgreementPublicKey,
-        "recipients[" + index + "].keyAgreementPublicKey",
-        32,
-      );
+      let keyAgreementPublicKey: Uint8Array;
+      try {
+        keyAgreementPublicKey = snapshotBytes(
+          record.keyAgreementPublicKey,
+          "recipients[" + index + "].keyAgreementPublicKey",
+          32,
+        );
+      } catch (error) {
+        secureFillMany(kemPublicKey);
+        throw error;
+      }
       if (!matchesByteLengthConstraint(kemPublicKey.byteLength, kem.sizes.publicKey)) {
         secureFillMany(kemPublicKey, keyAgreementPublicKey);
         throw new TypeError("Recipient KEM public key has an invalid length");
@@ -727,13 +733,19 @@ export async function encryptMJKMSGV1PerRecipient(
   const envelopes: MJKMSGV1Envelope[] = [];
   try {
     const suites = input.suites ?? MJKMSG_V1_CRYPTO_SUITE_REGISTRY;
+    const selectedDefaultSuite = input.kemKeyId
+      ? getMJKMSGV1SuiteForKem(input.kemKeyId)
+      : MJKMSG_V1_DEFAULT_SUITE;
     const suiteId = normalizeText(
-      input.suiteId ?? MJKMSG_V1_DEFAULT_SUITE.id,
+      input.suiteId ?? selectedDefaultSuite.id,
       "suiteId",
       128,
     );
     const suite = suites.require(suiteId);
     if (suite.protocolVersion !== 1) fail("The selected suite is not approved for MJKMSG V1");
+    if (input.kemKeyId !== undefined && suite.kemKeyId !== input.kemKeyId) {
+      fail("The requested KEM KeyId does not match the selected MJKMSG V1 suite");
+    }
     const sender = normalizeSender(input.sender);
     recipients = normalizeRecipientInputs(input.recipients, suiteId, suites);
     prepared = await prepareContent(input, suiteId, suites);
