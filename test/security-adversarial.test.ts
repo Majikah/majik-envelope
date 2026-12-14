@@ -188,7 +188,7 @@ describe("V1 asynchronous input snapshots", () => {
       identityFingerprint: publicRecipient.identityFingerprint,
       identityPublicKey: publicRecipient.identityPublicKey,
       kemPublicKey: publicRecipient.kemPublicKey,
-      keyAgreementPublicKey: publicRecipient.keyAgreementPublicKey,
+      keyAgreementPublicKey: new Uint8Array(32),
     };
     Object.defineProperty(hostileRecipient, "kemPublicKey", {
       enumerable: true,
