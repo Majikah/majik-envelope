@@ -5,10 +5,13 @@ import { secureFill } from "../zeroize.js";
 import type { KeyDerivationHandler, KeyDerivationInput } from "./handler.js";
 
 export /** Stable namespaced identifier for HKDF using SHA-256. */
+/** Stable namespaced identifier for HKDF using SHA-256. */
 const HKDF_SHA256_ID = "kdf:hkdf-sha256" as const;
 export /** SHA-256 output length in bytes. */
+/** SHA-256 output length in bytes. */
 const HKDF_SHA256_HASH_LENGTH = 32;
 export /** Maximum output length permitted by this HKDF implementation. */
+/** Maximum output length permitted by this HKDF implementation. */
 const HKDF_SHA256_MAX_OUTPUT_BYTES = 255 * HKDF_SHA256_HASH_LENGTH;
 
 /**
