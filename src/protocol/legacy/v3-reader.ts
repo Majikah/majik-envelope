@@ -49,26 +49,33 @@ function decodeBase64(value: string): Uint8Array {
  * root after the V1 facade cutover.
  */
 export class MajikEnvelopeV3 {
+  /** Internal V3 implementation used only for parsing and decryption. */
   readonly #legacy: LegacyV3Envelope;
+  /** Exact historical bytes retained for byte-preserving serialization. */
   readonly #binary: Uint8Array;
 
+  /** @internal Construct only after the strict V3 reader accepts the payload. */
   private constructor(legacy: LegacyV3Envelope, binary: Uint8Array) {
     this.#legacy = legacy;
     this.#binary = Uint8Array.from(binary);
   }
 
+  /** Historical protocol version represented by this adapter. */
   get version(): 3 {
     return 3;
   }
 
+  /** Base64 account fingerprint stored in the legacy V3 header. */
   get fingerprint(): string {
     return this.#legacy.fingerprint;
   }
 
+  /** Whether the V3 payload contains multiple recipient key wrappers. */
   get isGroup(): boolean {
     return this.#legacy.isGroup;
   }
 
+  /** Whether the V3 payload is for a single recipient. */
   get isSingle(): boolean {
     return this.#legacy.isSingle;
   }
@@ -82,10 +89,20 @@ export class MajikEnvelopeV3 {
     return PREFIX + encodeBase64(this.#binary);
   }
 
+  /**
+   * Decrypt a historical V3 envelope using the recipient's ML-KEM secret key.
+   * @param identity - Matching account fingerprint and unlocked ML-KEM secret key.
+   * @returns Legacy plaintext decoded as UTF-8 after authenticated decryption.
+   * @throws {MajikEnvelopeError} If the identity is not a recipient or decryption fails.
+   */
   async decrypt(identity: MajikIdentity): Promise<string> {
     return this.#legacy.decrypt(identity);
   }
 
+  /**
+   * Return legacy structural metadata without claiming ciphertext authenticity.
+   * Authentication is established only when decrypt succeeds.
+   */
   inspect(): Readonly<Record<string, unknown>> {
     return Object.freeze({
       format: "MJKMSG",
@@ -131,6 +148,13 @@ export class MajikEnvelopeV3 {
    * adapter. A restored instance must decrypt the authenticated historical
    * ciphertext again; cached plaintext is never trusted or retained.
    */
+  /**
+   * Restore the historical V3 JSON cache representation.
+   * The optional cached plaintext property is intentionally ignored.
+   * @param input - Version 3 JSON containing the original encrypted payload.
+   * @returns A read-only adapter that decrypts the encrypted payload on demand.
+   * @throws {MajikEnvelopeError} If the version, fingerprint, payload, or size is invalid.
+   */
   static fromJSON(input: MajikEnvelopeV3JSON): MajikEnvelopeV3 {
     if (!input || typeof input !== "object" || Array.isArray(input)) {
       throw new MajikEnvelopeError("Legacy MJKMSG V3 JSON input must be an object");
@@ -167,6 +191,12 @@ export class MajikEnvelopeV3 {
     return new MajikEnvelopeV3(legacy, binary);
   }
 
+  /**
+   * Parse a canonical scanner string containing a legacy V3 binary envelope.
+   * @param value - The historical MJKMSG scanner representation.
+   * @returns A read-only V3 compatibility adapter.
+   * @throws {MajikEnvelopeError} If the scanner string is not canonical or not V3.
+   */
   static fromMJKMSGString(value: string): MajikEnvelopeV3 {
     if (typeof value !== "string") {
       throw new MajikEnvelopeError("Legacy MJKMSG V3 scanner input must be a string");
