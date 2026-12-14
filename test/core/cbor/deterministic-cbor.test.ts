@@ -3,7 +3,10 @@ import {
   decodeDeterministicCbor,
   encodeDeterministicCbor,
 } from "../../../src/core/cbor/index.js";
-import type { DeterministicCborValue } from "../../../src/core/cbor/index.js";
+import type {
+  CborInteger,
+  DeterministicCborValue,
+} from "../../../src/core/cbor/index.js";
 
 function hex(bytes: Uint8Array): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -71,7 +74,7 @@ describe("MJKMSG deterministic CBOR", () => {
   });
 
   it("rejects invalid UTF-16 and invalid codec limits", () => {
-    expect(() => encodeDeterministicCbor("\\ud800")).toThrow(/surrogate/);
+    expect(() => encodeDeterministicCbor("\ud800")).toThrow(/surrogate/);
     expect(() => encodeDeterministicCbor(null, { maxDepth: 0 })).toThrow(/positive safe integer/);
   });
 });
