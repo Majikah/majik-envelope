@@ -20,3 +20,20 @@ export {
   toMJKMSGV1ContentCBORValue,
 } from "./wire.js";
 export type { MJKMSGV1WireOptions } from "./wire.js";
+
+export {
+  MJKMSG_V1_KEM_KEY_ID,
+  encryptMJKMSGV1Shared,
+  encryptMJKMSGV1PerRecipient,
+  encryptMJKMSGV1SharedToCBOR,
+  decryptMJKMSGV1,
+  serializeMJKMSGV1Envelope,
+  parseMJKMSGV1Envelope,
+} from "./encryption.js";
+export type {
+  MJKMSGV1RecipientPublicKey,
+  MJKMSGV1RecipientPrivateKey,
+  MJKMSGV1CompressionOptions,
+  MJKMSGV1EncryptOptions,
+  MJKMSGV1DecryptOptions,
+} from "./encryption.js";
