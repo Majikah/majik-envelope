@@ -92,18 +92,27 @@ This checklist is the execution tracker for [MASTERPLAN.md](./MASTERPLAN.md). Ch
 - [x] Add the consolidated root `MJKMSG_SPEC.md` format specification, alongside the exact V1 wire specification.
 - [x] Add package `bin` metadata for `mjkmsg` and a package dry-run CI step.
 
-## PR 7 — Majik Message and release
+## PR 7 — Package 0.4.0 release boundary
+
+- [x] Add a V3 JSON compatibility reader for historical cache/chat payloads.
+- [x] Ignore the legacy optional cached-plaintext field when restoring V3 JSON.
+- [x] Add regression coverage for V3 JSON decryption through the read-only adapter.
+- [x] Add the 0.3.x to 0.4.0 breaking API migration guide.
+- [ ] Bump package and lockfile versions to 0.4.0.
+- [ ] Run release checks and verify package contents.
+- [ ] Merge and publish the package as 0.4.0 before updating Majik Message.
+
+## PR 8 — Majik Message and application release
 
 - [ ] Update Majik Message to the new identity and recipient input contracts.
 - [ ] Replace MessageEnvelope with the new parser/inspection facade.
 - [ ] Update envelope cache serialization and restore behavior.
 - [ ] Update scanner-string call sites to toMJKMSGString.
 - [ ] Add .mjkmsg import/export integration tests.
-- [ ] Verify old stored V3 messages remain decryptable.
+- [ ] Verify old stored V3 binary, scanner, and JSON messages remain decryptable.
 - [ ] Update README and API reference.
 - [ ] Review published package exports and dependency graph.
-- [ ] Complete independent cryptographic review.
-- [ ] Prepare version 1.0.0 release notes and migration guide.
+- [ ] Complete independent cryptographic review before production-readiness claims.
 
 ## Cross-cutting release gates
 
