@@ -149,7 +149,7 @@ Developed by **Josef Elijah Fabian (Zelijah)** | [Majikah Solutions OPC](https:/
 
 **Developer**: [Josef Elijah Fabian](https://github.com/jedlsf)
 **GitHub**: [https://github.com/Majikah](https://github.com/Majikah)
-**Project Repository**: [https://github.com/Majikah/majik-file](https://github.com/Majikah/majik-file)
+**Project Repository**: [https://github.com/Majikah/majik-envelope](https://github.com/Majikah/majik-envelope)
 
 ---
 
