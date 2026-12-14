@@ -2,10 +2,10 @@ import { MajikEnvelopeError } from "../../core/error.js";
 import { MajikEnvelope as LegacyV3Envelope } from "./v3/majik-envelope.js";
 import type { MajikIdentity } from "./v3/majik-envelope.js";
 import type { MajikEnvelopeJSON } from "./v3/types.js";
+import { MJKMSG_SCANNER_PREFIX } from "../../majik-envelope.js";
 
 /** Historical V3 JSON cache shape. Its optional plaintext field is ignored. */
 export type MajikEnvelopeV3JSON = MajikEnvelopeJSON;
-import { MJKMSG_SCANNER_PREFIX } from "../../majik-envelope.js";
 
 const MAX_LEGACY_V3_BYTES = 128 * 1024 * 1024;
 const PREFIX = MJKMSG_SCANNER_PREFIX;
