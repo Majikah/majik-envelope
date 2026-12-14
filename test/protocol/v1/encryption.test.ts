@@ -134,7 +134,7 @@ describe("MJKMSG V1 encryption and distribution", () => {
         keyAgreementPublicKey: new Uint8Array(32),
       }],
       plaintext: encoder.encode("low-order X25519 key"),
-    })).rejects.toThrow(/all-zero|shared secret/i);
+    })).rejects.toThrow(/invalid shared key/i);
   });
 
   it("rejects a requested KEM that conflicts with an explicitly selected suite", async () => {
