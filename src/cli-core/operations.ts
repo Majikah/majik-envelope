@@ -340,9 +340,9 @@ export async function runAlgorithms(): Promise<CliResult> {
     message: "Cryptographic handlers and approved MJKMSG V1 suites.",
     algorithms: {
       kem: KEM_HANDLER_REGISTRY.list().map((handler) => handler.keyId),
-      encryption: ENCRYPTION_HANDLER_REGISTRY.list().map((handler) => handler.alg),
-      kdf: KEY_DERIVATION_HANDLER_REGISTRY.list().map((handler) => handler.alg),
-      hashes: HASH_HANDLER_REGISTRY.list().map((handler) => handler.alg),
+      encryption: ENCRYPTION_HANDLER_REGISTRY.list().map((handler) => handler.id),
+      kdf: KEY_DERIVATION_HANDLER_REGISTRY.list().map((handler) => handler.id),
+      hashes: HASH_HANDLER_REGISTRY.list().map((handler) => handler.id),
       compression: COMPRESSION_CODEC_REGISTRY.list().map((handler) => handler.alg),
       suites: [MJKMSG_V1_DEFAULT_SUITE.id],
       defaultSuite: MJKMSG_V1_DEFAULT_SUITE.id,
