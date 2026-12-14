@@ -388,8 +388,11 @@ const envelope = await MajikEnvelope.encrypt({
     identityFingerprint: recipient.fingerprint,
     identityPublicKey: recipient.publicKeyBase64,
     kemPublicKey: recipient.getPublicKey(KeyId.ML_KEM_768),
+    keyAgreementPublicKey: recipient.getPublicKey(KeyId.X25519),
   }],
   plaintext: new TextEncoder().encode("Hello from MJKMSG V1."),
+  // Optional; ML-KEM-768 is the default.
+  kemKeyId: KeyId.ML_KEM_768,
   contentType: "text/plain",
   contentEncoding: "utf-8",
 });
@@ -401,6 +404,8 @@ try {
     identityPublicKey: recipient.publicKeyBase64,
     kemPublicKey: recipient.getPublicKey(KeyId.ML_KEM_768),
     kemSecretKey: recipient.getPrivateKey(KeyId.ML_KEM_768),
+    keyAgreementPublicKey: recipient.getPublicKey(KeyId.X25519),
+    keyAgreementSecretKey: recipient.getPrivateKey(KeyId.X25519),
   });
   console.log(plaintext);
 } finally {
