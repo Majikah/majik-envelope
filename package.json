@@ -2,7 +2,7 @@
   "name": "@majikah/majik-envelope",
   "type": "module",
   "description": "MJKMSG V1 encrypted-message envelopes with deterministic CBOR, ML-KEM-768, HKDF-SHA-256, AES-256-GCM, and multi-recipient distribution.",
-  "version": "0.4.0",
+  "version": "1.0.0",
   "license": "Apache-2.0",
   "author": "Zelijah",
   "main": "./dist/index.js",
