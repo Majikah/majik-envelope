@@ -2,12 +2,18 @@ import { MajikEnvelope, MJKMSG_SCANNER_PREFIX } from "../majik-envelope.js";
 import { MajikEnvelopeV3 } from "./legacy/v3-reader.js";
 import { MajikEnvelopeError } from "../core/error.js";
 
+/**
+ * Result of parsing an envelope that may use the current V1 or historical V3
+ * representation. The discriminant narrows the matching envelope API.
+ */
 export type ParsedMJKMSG =
   | { readonly version: 1; readonly envelope: MajikEnvelope }
   | { readonly version: 3; readonly envelope: MajikEnvelopeV3 };
 
 /**
- * Dispatch one binary input by its unambiguous representation:
+ * Parse and dispatch binary MJKMSG input.
+ *
+ * Dispatches one binary input by its unambiguous representation:
  * V3 starts with the legacy version byte 0x03; V1 is one CBOR map.
  * A selected parser failure is final; no cross-version fallback is attempted.
  */
@@ -38,7 +44,16 @@ export function parseMJKMSG(input: Uint8Array | ArrayBuffer): ParsedMJKMSG {
   });
 }
 
-/** Dispatch the scanner representation without retrying another version on parse failure. */
+/**
+ * Parse and dispatch a scanner string.
+ *
+ * The decoded first byte selects the version-specific parser. A selected
+ * parser failure is final; the input is never retried as another generation.
+ *
+ * @param input - A MJKMSG scanner string with canonical Base64 payload.
+ * @returns A version-discriminated V1 or V3 envelope.
+ * @throws {MajikEnvelopeError} If the prefix, Base64, selected format, or schema is invalid.
+ */
 export function parseMJKMSGString(input: string): ParsedMJKMSG {
   if (typeof input !== "string") {
     throw new MajikEnvelopeError("MJKMSG scanner input must be a string");
@@ -68,7 +83,13 @@ export function parseMJKMSGString(input: string): ParsedMJKMSG {
   });
 }
 
-/** Convenience parser for CLI/file consumers that may receive either transport. */
+/**
+ * Parse either native MJKMSG bytes or a scanner string.
+ *
+ * @param input - Native binary bytes, an ArrayBuffer, or scanner text.
+ * @returns A version-discriminated V1 or V3 envelope.
+ * @throws {MajikEnvelopeError} If parsing or strict format validation fails.
+ */
 export function parseMJKMSGInput(input: Uint8Array | ArrayBuffer | string): ParsedMJKMSG {
   return typeof input === "string"
     ? parseMJKMSGString(input)
