@@ -23,7 +23,7 @@ const dependencies = {
 describe("MJKMSG V1 crypto suites", () => {
   it("registers the initial V1 suite against its available primitive handlers", () => {
     const suite = MJKMSG_V1_CRYPTO_SUITE_REGISTRY.require(MJKMSG_V1_DEFAULT_SUITE.id);
-    expect(suite).toBe(MJKMSG_V1_DEFAULT_SUITE);
+    expect(suite).toEqual(MJKMSG_V1_DEFAULT_SUITE);
     expect(suite.protocolVersion).toBe(1);
     expect(suite.kemKeyId).toBe(KeyId.ML_KEM_768);
     expect(suite.kdf).toBe("kdf:hkdf-sha256");

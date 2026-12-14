@@ -10,10 +10,6 @@ import {
 import type { HashHandler } from "../../../../src/core/crypto/hash/handler.js";
 import { base64ToBytes, bytesToBase64 } from "../../../../src/core/crypto/hash/legacy.js";
 
-function fromHex(hex: string): Uint8Array {
-  return new Uint8Array(hex.match(/.{2}/g)!.map((v) => Number.parseInt(v, 16)));
-}
-
 describe("independent MajikHash subsystem", () => {
   it("matches known-answer vectors for all registered algorithms", () => {
     const vectors = [
@@ -106,7 +102,7 @@ describe("independent MajikHash subsystem", () => {
     const malformed = {
       ...handler,
       id: "bad-id",
-    } as unknown as HashHandler;
+    } as unknown as typeof handler;
     expect(() => new HashHandlerRegistry([malformed])).toThrow(/hash: namespace/);
   });
 });
