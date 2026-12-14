@@ -777,7 +777,10 @@ export async function decryptMJKMSGV1(
     const { kem, aead, kdf } = getSuiteHandlers(envelope.suiteId, suites);
     if (
       !matchesByteLengthConstraint(recipientInput.kemPublicKey.byteLength, kem.sizes.publicKey) ||
-      !matchesByteLengthConstraint(recipientInput.kemSecretKey.byteLength, kem.sizes.secretKey)
+      !matchesByteLengthConstraint(recipientInput.kemSecretKey.byteLength, kem.sizes.secretKey) ||
+      recipientInput.keyAgreementPublicKey.byteLength !== 32 ||
+      recipientInput.keyAgreementSecretKey.byteLength !== 32 ||
+      suite.keyAgreementKeyId !== KeyId.X25519
     ) {
       fail("MJKMSG V1 decryption failed");
     }
@@ -788,7 +791,11 @@ export async function decryptMJKMSGV1(
     const selected = envelope.recipients.find(
       (entry) => entry.identityFingerprint === identity.identityFingerprint,
     );
-    if (!selected || selected.identityPublicKey !== identity.identityPublicKey) {
+    if (
+      !selected ||
+      selected.identityPublicKey !== identity.identityPublicKey ||
+      !constantTimeEqual(selected.keyAgreementPublicKey, recipientInput.keyAgreementPublicKey)
+    ) {
       fail("MJKMSG V1 decryption failed");
     }
 
@@ -803,6 +810,8 @@ export async function decryptMJKMSGV1(
     if (!fingerprintMatches) fail("MJKMSG V1 decryption failed");
 
     let sharedSecret: Uint8Array | undefined;
+    let keyAgreementSharedSecret: Uint8Array | undefined;
+    let combinedSecret: Uint8Array | undefined;
     let wrappingKey: Uint8Array | undefined;
     let cek: Uint8Array | undefined;
     let authenticatedPayload: Uint8Array | undefined;
@@ -812,6 +821,16 @@ export async function decryptMJKMSGV1(
         encapsulation: selected.encapsulation,
         secretKey: recipientInput.kemSecretKey,
       });
+      keyAgreementSharedSecret = x25519SharedSecret(
+        recipientInput.keyAgreementSecretKey,
+        selected.keyAgreementEphemeralPublicKey,
+      );
+      if (keyAgreementSharedSecret.byteLength !== 32) {
+        fail("MJKMSG V1 decryption failed");
+      }
+      combinedSecret = new Uint8Array(sharedSecret.byteLength + keyAgreementSharedSecret.byteLength);
+      combinedSecret.set(sharedSecret, 0);
+      combinedSecret.set(keyAgreementSharedSecret, sharedSecret.byteLength);
       const info = encodeMJKMSGV1RecipientWrapKeyInfo(
         envelope,
         selected.identityFingerprint,
@@ -823,7 +842,7 @@ export async function decryptMJKMSGV1(
         { suites },
       );
       wrappingKey = await kdf.derive({
-        inputKeyMaterial: sharedSecret,
+        inputKeyMaterial: combinedSecret,
         salt: envelope.envelopeId,
         info,
         length: aead.sizes.key as number,
@@ -881,10 +900,15 @@ export async function decryptMJKMSGV1(
       }
       throw new MajikEnvelopeError("MJKMSG V1 decryption failed", error);
     } finally {
-      secureFillMany(sharedSecret, wrappingKey, cek, authenticatedPayload, plaintext);
+      secureFillMany(sharedSecret, keyAgreementSharedSecret, combinedSecret, wrappingKey, cek, authenticatedPayload, plaintext);
     }
   } finally {
-    secureFillMany(snapshot.ownedPublicKey, snapshot.ownedSecretKey);
+    secureFillMany(
+      snapshot.ownedPublicKey,
+      snapshot.ownedSecretKey,
+      snapshot.ownedKeyAgreementPublicKey,
+      snapshot.ownedKeyAgreementSecretKey,
+    );
   }
 }
 
