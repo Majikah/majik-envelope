@@ -226,6 +226,26 @@ describe("V1 asynchronous input snapshots", () => {
     expect(decrypted).toEqual(plaintext);
     decrypted.fill(0);
   });
+
+  it("rejects a substituted KEM public key even when the declared identity is unchanged", async () => {
+    const plaintext = encoder.encode("recipient key binding");
+    const envelope = await encryptMJKMSGV1Shared({
+      recipients: [publicRecipient],
+      plaintext,
+    });
+    const substitutedAccount = await getTestKey("envelope-adversarial-kem-substitution");
+    try {
+      await expect(decryptMJKMSGV1({
+        envelope,
+        recipient: {
+          ...privateRecipient,
+          kemPublicKey: substitutedAccount.getPublicKey(KeyId.ML_KEM_768),
+        },
+      })).rejects.toThrow(/decryption failed/i);
+    } finally {
+      substitutedAccount.lock();
+    }
+  });
 });
 
 describe("legacy V3 compatibility boundary hardening", () => {
