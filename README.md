@@ -131,8 +131,31 @@ MJKMSG V1 uses standardized cryptographic primitives and authenticated transcrip
 
 See [SECURITY.md](./SECURITY.md) for the full security model and safe claim guidance.
 
+## Contributing
+
+If you want to contribute or help extend support to more platforms or file formats, reach out via email. All contributions are welcome!
+
+---
+
 ## License
 
 [Apache-2.0](LICENSE) — free for personal and commercial use.
 
-Developed by [Majikah Solutions OPC](https://majikah.solutions).
+---
+
+## Author
+
+Developed by **Josef Elijah Fabian (Zelijah)** | [Majikah Solutions OPC](https://majikah.solutions/about)
+
+**Developer**: [Josef Elijah Fabian](https://github.com/jedlsf)
+**GitHub**: [https://github.com/Majikah](https://github.com/Majikah)
+**Project Repository**: [https://github.com/Majikah/majik-file](https://github.com/Majikah/majik-file)
+
+---
+
+## Contact
+
+- **Business Email**: [business@majikah.solutions](mailto:business@majikah.solutions)
+- **Official Website**: [https://www.thezelijah.world](https://www.thezelijah.world)
+- **Majikah Ecosystem**: [https://majikah.solutions](https://majikah.solutions)
+
