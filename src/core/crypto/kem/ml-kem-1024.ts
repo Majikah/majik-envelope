@@ -34,9 +34,13 @@ export const ML_KEM_1024_HANDLER: KEMHandler<typeof KeyId.ML_KEM_1024> = Object.
       throw new TypeError(`ML-KEM-1024 public key must be ${ML_KEM_1024_PUBLIC_KEY_BYTES} bytes (got ${publicKey.byteLength})`);
     }
     const result = ml_kem1024.encapsulate(publicKey);
-    if (result.cipherText.byteLength !== ML_KEM_1024_ENCAPSULATION_BYTES ||
-        result.sharedSecret.byteLength !== ML_KEM_1024_SHARED_SECRET_BYTES) {
-      secureFill(result.sharedSecret);
+    if (
+      !(result.cipherText instanceof Uint8Array) ||
+      !(result.sharedSecret instanceof Uint8Array) ||
+      result.cipherText.byteLength !== ML_KEM_1024_ENCAPSULATION_BYTES ||
+      result.sharedSecret.byteLength !== ML_KEM_1024_SHARED_SECRET_BYTES
+    ) {
+      if (result.sharedSecret instanceof Uint8Array) secureFill(result.sharedSecret);
       throw new TypeError("ML-KEM-1024 returned invalid encapsulation output");
     }
     return { encapsulation: result.cipherText, sharedSecret: result.sharedSecret };
@@ -51,7 +55,7 @@ export const ML_KEM_1024_HANDLER: KEMHandler<typeof KeyId.ML_KEM_1024> = Object.
       throw new TypeError(`ML-KEM-1024 secret key must be ${ML_KEM_1024_SECRET_KEY_BYTES} bytes (got ${secretKey.byteLength})`);
     }
     const sharedSecret = ml_kem1024.decapsulate(encapsulation, secretKey);
-    if (sharedSecret.byteLength !== ML_KEM_1024_SHARED_SECRET_BYTES) {
+    if (!(sharedSecret instanceof Uint8Array) || sharedSecret.byteLength !== ML_KEM_1024_SHARED_SECRET_BYTES) {
       secureFill(sharedSecret);
       throw new TypeError("ML-KEM-1024 returned an invalid shared-secret length");
     }
