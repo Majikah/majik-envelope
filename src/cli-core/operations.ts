@@ -31,6 +31,7 @@ import {
 
 const utf8 = new TextEncoder();
 
+/** Normalized command options shared by the CLI parser and operation layer. */
 export interface CommandOptions {
   readonly recipients?: readonly string[];
   readonly distribution?: "shared" | "per-recipient";
@@ -47,6 +48,7 @@ export interface CommandOptions {
   readonly json?: boolean;
 }
 
+/** Machine-readable result shape returned by a successful CLI operation. */
 export interface CliResult {
   readonly ok: true;
   readonly command: string;
@@ -118,6 +120,7 @@ function inspectParsed(parsed: ParsedMJKMSG): Readonly<Record<string, unknown>> 
   return parsed.envelope.inspect();
 }
 
+/** Encrypt a bounded input file to shared or per-recipient MJKMSG V1 output. */
 export async function runEncrypt(input: string, options: CommandOptions): Promise<CliResult> {
   const recipientPaths = options.recipients ?? [];
   validateRecipientCount(recipientPaths);
@@ -213,6 +216,7 @@ export async function runEncrypt(input: string, options: CommandOptions): Promis
   }
 }
 
+/** Authenticate and decrypt a V1 or historical V3 envelope to an atomic output file. */
 export async function runDecrypt(input: string, options: CommandOptions): Promise<CliResult> {
   const keyPath = requirePath(options.key, "--key");
   const loadedKey = await loadMajikKey(keyPath);
@@ -255,6 +259,7 @@ export async function runDecrypt(input: string, options: CommandOptions): Promis
   }
 }
 
+/** Parse an envelope and return public metadata without authenticating ciphertext. */
 export async function runInspect(input: string): Promise<CliResult> {
   const parsedInput = await readEnvelope(input);
   try {
@@ -269,6 +274,7 @@ export async function runInspect(input: string): Promise<CliResult> {
   }
 }
 
+/** Validate representation, schema, and resource limits without claiming authenticity. */
 export async function runValidate(input: string): Promise<CliResult> {
   const parsedInput = await readEnvelope(input);
   try {
@@ -286,6 +292,7 @@ export async function runValidate(input: string): Promise<CliResult> {
   }
 }
 
+/** Convert between native envelope bytes and scanner text without decrypting or re-encrypting. */
 export async function runConvert(input: string, options: CommandOptions): Promise<CliResult> {
   if (!options.to) throw new UsageError("convert requires --to scanner or --to mjkmsg.");
   const parsedInput = await readEnvelope(input);
@@ -333,6 +340,7 @@ export async function runConvert(input: string, options: CommandOptions): Promis
   }
 }
 
+/** List runtime handlers and the protocol suites authorized for writing. */
 export async function runAlgorithms(): Promise<CliResult> {
   return {
     ok: true,
