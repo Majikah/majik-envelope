@@ -48,6 +48,8 @@ function wireFixture(): MJKMSGV1Envelope {
       kemKeyId: KeyId.ML_KEM_768,
       kemKeyFingerprint: new Uint8Array(32).fill(0x11),
       encapsulation: new Uint8Array(1088).fill(0x22),
+      keyAgreementPublicKey: new Uint8Array(32).fill(0x23),
+      keyAgreementEphemeralPublicKey: new Uint8Array(32).fill(0x24),
       wrapping: {
         algorithm: "aead:aes-256-gcm",
         nonce: new Uint8Array(12).fill(0x33),
@@ -125,31 +127,39 @@ describe("V1 asynchronous input snapshots", () => {
     identityFingerprint: string;
     identityPublicKey: string;
     kemPublicKey: Uint8Array;
+    keyAgreementPublicKey: Uint8Array;
   };
   let privateRecipient: {
     identityFingerprint: string;
     identityPublicKey: string;
     kemPublicKey: Uint8Array;
     kemSecretKey: Uint8Array;
+    keyAgreementPublicKey: Uint8Array;
+    keyAgreementSecretKey: Uint8Array;
   };
 
   beforeAll(async () => {
     account = await getTestKey("envelope-adversarial-snapshot");
     const kemPublicKey = account.getPublicKey(KeyId.ML_KEM_768);
     const kemSecretKey = account.getPrivateKey(KeyId.ML_KEM_768);
+    const keyAgreementPublicKey = account.getPublicKey(KeyId.X25519);
+    const keyAgreementSecretKey = account.getPrivateKey(KeyId.X25519);
     publicRecipient = {
       identityFingerprint: "identity-fingerprint-hardening",
       identityPublicKey: "muid:hardening-recipient",
       kemPublicKey,
+      keyAgreementPublicKey,
     };
     privateRecipient = {
       ...publicRecipient,
       kemSecretKey,
+      keyAgreementSecretKey,
     };
   }, 120_000);
 
   afterAll(() => {
     privateRecipient?.kemSecretKey.fill(0);
+    privateRecipient?.keyAgreementSecretKey.fill(0);
     account?.lock();
   });
 
@@ -178,6 +188,7 @@ describe("V1 asynchronous input snapshots", () => {
       identityFingerprint: publicRecipient.identityFingerprint,
       identityPublicKey: publicRecipient.identityPublicKey,
       kemPublicKey: publicRecipient.kemPublicKey,
+      keyAgreementPublicKey: publicRecipient.keyAgreementPublicKey,
     };
     Object.defineProperty(hostileRecipient, "kemPublicKey", {
       enumerable: true,
@@ -425,6 +436,7 @@ describe("strict identifier and legacy cache budgets", () => {
         identityFingerprint: "bounded-suite-test",
         identityPublicKey: "muid:bounded-suite-test",
         kemPublicKey: new Uint8Array(1184),
+        keyAgreementPublicKey: publicRecipient.keyAgreementPublicKey,
       }],
       plaintext: encoder.encode("bounded"),
       suiteId: "s".repeat(129),
