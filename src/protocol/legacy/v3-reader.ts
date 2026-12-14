@@ -144,13 +144,6 @@ export class MajikEnvelopeV3 {
 
   /**
    * Restore the historical V3 JSON cache representation.
-   *
-   * The old optional plaintext field is deliberately not passed to the legacy
-   * adapter. A restored instance must decrypt the authenticated historical
-   * ciphertext again; cached plaintext is never trusted or retained.
-   */
-  /**
-   * Restore the historical V3 JSON cache representation.
    * The optional cached plaintext property is intentionally ignored.
    * @param input - Version 3 JSON containing the original encrypted payload.
    * @returns A read-only adapter that decrypts the encrypted payload on demand.
