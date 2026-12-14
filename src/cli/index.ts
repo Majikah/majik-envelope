@@ -57,6 +57,7 @@ const HELP = "Majik Envelope — MJKMSG V1\n\n" +
   "Passphrases are never accepted as command-line arguments.\n" +
   "Exit codes: 0 success · 1 operation failure · 2 usage error · 130 cancelled.\n";
 
+/** Internal normalized result returned by the strict Node.js argument parser. */
 interface ParsedCommandLine {
   readonly command?: string;
   readonly input?: string;
