@@ -10,7 +10,6 @@ import {
   arrayBufferToBase64,
   arrayToBase64,
   base64ToArrayBuffer,
-  base64ToUint8Array,
 } from "./utils.js";
 import { MajikCompressor } from "./majik-compressor.js";
 import type {
@@ -22,7 +21,7 @@ import type {
   SinglePayload,
 } from "./types.js";
 import { MajikEnvelopeError } from "../../../core/error.js";
-import { MajikContact } from "@majikah/majik-contact";
+import { ContactKeyId, MajikContact } from "@majikah/majik-contact";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -329,10 +328,10 @@ export class MajikEnvelope {
     if (!contact)
       throw new Error(`A contact is required to build a MajikRecipient`);
 
-    const mlPubKey = base64ToUint8Array(contact.mlKey);
+    // Contact 1.x exposes validated raw key bytes through the namespaced accessor.
+    const mlPubKey = contact.getPublicKey(ContactKeyId.ML_KEM_768);
 
     if (!mlPubKey || mlPubKey.length === 0) {
-      // <-- ADD length check here
       throw new MajikEnvelopeError(
         `Recipient key "${contact.fingerprint}" has no ML-KEM public key. `,
       );
@@ -358,9 +357,9 @@ export class MajikEnvelope {
       // dedupe by fingerprint
       if (seen.has(contact.fingerprint)) continue;
 
-      const mlPubKey = base64ToUint8Array(contact.mlKey);
+      const mlPubKey = contact.getPublicKey(ContactKeyId.ML_KEM_768);
 
-      if (!mlPubKey) {
+      if (!mlPubKey || mlPubKey.length === 0) {
         invalidContacts.push(contact.fingerprint);
         continue;
       }

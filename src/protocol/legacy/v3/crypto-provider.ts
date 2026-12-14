@@ -1,13 +1,15 @@
 /**
  * Legacy V3 cryptographic primitives.
  *
- * This module is intentionally isolated under protocol/legacy/v3. New
- * protocol implementations must use the registered Majik Key KEM adapter,
- * KDF handler, and AEAD handler contracts instead of importing this module.
+ * The historical V3 wire format remains isolated in this namespace. ML-KEM is
+ * delegated to Majik Key so the package has one authoritative KEM source.
  */
 import { AES } from "@stablelib/aes";
 import { GCM } from "@stablelib/gcm";
-import { ml_kem768 } from "@noble/post-quantum/ml-kem.js";
+import {
+  mlKemDecapsulate as majikKeyMlKemDecapsulate,
+  mlKemEncapsulate as majikKeyMlKemEncapsulate,
+} from "@majikah/majik-key";
 
 export const IV_LENGTH = 12;
 
@@ -26,11 +28,12 @@ export function aesGcmEncrypt(
   plaintext: Uint8Array,
 ): Uint8Array {
   const aes = new AES(keyBytes);
-  const gcm = new GCM(aes);
+  let gcm: GCM | undefined;
   try {
+    gcm = new GCM(aes);
     return gcm.seal(iv, plaintext);
   } finally {
-    gcm.clean();
+    gcm?.clean();
     aes.clean();
   }
 }
@@ -41,11 +44,12 @@ export function aesGcmDecrypt(
   ciphertext: Uint8Array,
 ): Uint8Array | null {
   const aes = new AES(keyBytes);
-  const gcm = new GCM(aes);
+  let gcm: GCM | undefined;
   try {
+    gcm = new GCM(aes);
     return gcm.open(iv, ciphertext);
   } finally {
-    gcm.clean();
+    gcm?.clean();
     aes.clean();
   }
 }
@@ -54,12 +58,12 @@ export function mlKemEncapsulate(recipientPublicKey: Uint8Array): {
   sharedSecret: Uint8Array;
   cipherText: Uint8Array;
 } {
-  return ml_kem768.encapsulate(recipientPublicKey);
+  return majikKeyMlKemEncapsulate(recipientPublicKey);
 }
 
 export function mlKemDecapsulate(
   cipherText: Uint8Array,
   recipientSecretKey: Uint8Array,
 ): Uint8Array {
-  return ml_kem768.decapsulate(cipherText, recipientSecretKey);
+  return majikKeyMlKemDecapsulate(cipherText, recipientSecretKey);
 }
