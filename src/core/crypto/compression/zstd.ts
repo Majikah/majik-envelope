@@ -10,12 +10,18 @@ import type {
   CompressionDecompressionOptions,
 } from "./handler.js";
 
-export const ZSTD_COMPRESSION_ID = "compression:zstd" as const;
-export const ZSTD_DEFAULT_LEVEL = 3;
-export const ZSTD_MIN_LEVEL = 1;
-export const ZSTD_MAX_LEVEL = 22;
-export const V1_MAX_COMPRESSION_INPUT_BYTES = 64 * 1024 * 1024;
-export const V1_MAX_DECOMPRESSED_BYTES = 64 * 1024 * 1024;
+export /** Registered suite identifier for the Zstandard compression codec. */
+const ZSTD_COMPRESSION_ID = "compression:zstd" as const;
+export /** Default Zstandard compression level used by the codec adapter. */
+const ZSTD_DEFAULT_LEVEL = 3;
+export /** Lowest accepted Zstandard compression level. */
+const ZSTD_MIN_LEVEL = 1;
+export /** Highest accepted Zstandard compression level. */
+const ZSTD_MAX_LEVEL = 22;
+export /** Maximum V1 compressed input size enforced before decompression. */
+const V1_MAX_COMPRESSION_INPUT_BYTES = 64 * 1024 * 1024;
+export /** Maximum V1 decompressed output size. */
+const V1_MAX_DECOMPRESSED_BYTES = 64 * 1024 * 1024;
 const ZSTD_DECOMPRESSION_INPUT_CHUNK_BYTES = 64 * 1024;
 
 function assertBoundedInteger(
