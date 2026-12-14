@@ -4,8 +4,8 @@ import {
   decodeDeterministicCbor,
   encodeDeterministicCbor,
 } from "../../../src/core/cbor/index.js";
+import { MJKMSG_V1_DEFAULT_SUITE } from "../../../src/core/crypto/suites/index.js";
 import {
-  MJKMSG_V1_DEFAULT_SUITE,
   MJKMSG_V1_MAX_CIPHERTEXT_BYTES,
   MJKMSG_V1_MAX_ENVELOPE_BYTES,
   MJKMSG_V1_MAX_RECIPIENTS,
