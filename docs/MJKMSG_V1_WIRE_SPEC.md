@@ -42,7 +42,7 @@ A non-null sender map uses exactly these keys:
 | 0 | identityFingerprint | non-empty text, at most 256 UTF-8 bytes |
 | 1 | identityPublicKey | non-empty text, at most 256 UTF-8 bytes |
 
-The sender map is optional and may be null. Identity strings must be valid UTF-8 and have no leading or trailing whitespace. Their cryptographic/canonical identity semantics are validated by the identity adapter at the encryption/decryption boundary; the wire parser enforces the closed shape and byte limits.
+The sender map is optional and may be null. Identity strings must be valid UTF-8 and have no leading or trailing whitespace. The envelope core enforces the closed shape and byte limits and binds these caller-supplied identity claims into the transcripts. The higher-level Majik identity adapter must verify that the identity fingerprint and public identity/address correspond to the account and KEM key being used before passing them to the core. The wire or encryption layer does not independently prove account-to-KEM-key ownership.
 
 The sender map is an identity claim bound to the authentication transcript. It is not a digital signature and does not independently establish authorship.
 
