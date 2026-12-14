@@ -12,8 +12,8 @@ This checklist is the execution tracker for [MASTERPLAN.md](./MASTERPLAN.md). Ch
 - [x] Define the draft V1 CBOR schema and cryptographic transcript boundaries.
 - [x] Document the target source organization and PR sequence.
 - [x] Add the reusable pull-request template.
-- [ ] Review and freeze V1 wire semantics.
-- [ ] Agree final implementation resource limits and validation rules.
+- [x] Review and freeze V1 wire semantics.
+- [x] Agree final implementation resource limits and validation rules.
 
 ## PR 2 — Majik Key integration and primitive handlers
 
