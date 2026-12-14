@@ -127,6 +127,16 @@ describe("MJKMSG V1 encryption and distribution", () => {
     }
   });
 
+  it("rejects low-order recipient X25519 public keys before envelope creation", async () => {
+    await expect(encryptMJKMSGV1Shared({
+      recipients: [{
+        ...identityA.publicInput,
+        keyAgreementPublicKey: new Uint8Array(32),
+      }],
+      plaintext: encoder.encode("low-order X25519 key"),
+    })).rejects.toThrow(/all-zero|shared secret/i);
+  });
+
   it("rejects a requested KEM that conflicts with an explicitly selected suite", async () => {
     await expect(encryptMJKMSGV1Shared({
       recipients: [identityA.publicInput],
@@ -232,6 +242,28 @@ describe("MJKMSG V1 encryption and distribution", () => {
         ...identityA.privateInput,
         kemSecretKey: identityB.privateInput.kemSecretKey,
       },
+    })).rejects.toThrow(/decryption failed/);
+
+    await expect(decryptMJKMSGV1({
+      envelope,
+      recipient: {
+        ...identityA.privateInput,
+        keyAgreementPublicKey: identityB.privateInput.keyAgreementPublicKey,
+      },
+    })).rejects.toThrow(/decryption failed/);
+
+    const ephemeralX25519Tampered: MJKMSGV1Envelope = {
+      ...envelope,
+      recipients: [{
+        ...envelope.recipients[0]!,
+        keyAgreementEphemeralPublicKey: Uint8Array.from(
+          identityB.publicInput.keyAgreementPublicKey,
+        ),
+      }],
+    };
+    await expect(decryptMJKMSGV1({
+      envelope: ephemeralX25519Tampered,
+      recipient: identityA.privateInput,
     })).rejects.toThrow(/decryption failed/);
 
     const changedWrapperCiphertext = Uint8Array.from(envelope.recipients[0]!.wrapping.ciphertext);
