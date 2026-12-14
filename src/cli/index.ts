@@ -41,11 +41,13 @@ const HELP = "Majik Envelope — MJKMSG V1\n\n" +
   "  --compress               Opt in to Zstandard compression (kept only when smaller).\n" +
   "  -o, --output <path>      Output .mjkmsg file or per-recipient output directory.\n" +
   "  --overwrite              Permit replacing existing output.\n\n" +
+  "  --max-bytes <count>      Apply a stricter plaintext input limit.\n\n" +
   "Decrypt options:\n" +
   "  --key <path>             Recipient Majik Key JSON or .mjkkey account.\n" +
   "  -o, --output <path>      Plaintext output path.\n" +
   "  --passphrase-stdin       Read the first line of stdin as the account passphrase.\n" +
   "  --max-bytes <count>      Apply a stricter plaintext size limit.\n\n" +
+  "  --overwrite              Permit replacing existing output.\n\n" +
   "Convert options:\n" +
   "  --to <format>            scanner or mjkmsg.\n" +
   "  -o, --output <path>      Write the converted representation to a file.\n" +
@@ -55,8 +57,10 @@ const HELP = "Majik Envelope — MJKMSG V1\n\n" +
   "  --passphrase-stdin\n" +
   "  hidden interactive terminal prompt\n\n" +
   "Passphrases are never accepted as command-line arguments.\n" +
+  "The --json option is accepted by every command.\n" +
   "Exit codes: 0 success · 1 operation failure · 2 usage error · 130 cancelled.\n";
 
+/** Internal normalized result returned by the strict Node.js argument parser. */
 interface ParsedCommandLine {
   readonly command?: string;
   readonly input?: string;
@@ -171,10 +175,14 @@ function assertInput(input: string | undefined): string {
   return input;
 }
 
+/**
+ * Execute the mjkmsg command-line application.
+ * @param args - Arguments excluding the executable name; defaults to process.argv.
+ */
 export async function runCli(args: readonly string[] = process.argv.slice(2)): Promise<void> {
   const parsed = parseCommandLine(args);
   if (parsed.version) {
-    process.stdout.write("mjkmsg 0.3.0\n");
+    process.stdout.write("mjkmsg 1.0.0\n");
     return;
   }
   if (parsed.help || !parsed.command) {
@@ -208,6 +216,7 @@ export async function runCli(args: readonly string[] = process.argv.slice(2)): P
   printResult(result, Boolean(parsed.options.json));
 }
 
+/** Render a CLI failure to stderr and set the process exit code. */
 export function printFailure(error: unknown): void {
   const message = error instanceof Error ? error.message : "Unexpected CLI failure.";
   const code = error instanceof CliError ? error.exitCode : 1;

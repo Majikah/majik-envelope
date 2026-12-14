@@ -42,39 +42,55 @@ import type {
 const UTF8_ENCODER = new TextEncoder();
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
 
-/** Normalized identity and public KEM key accepted by the protocol core. */
+/** Public identity and ML-KEM public key accepted for V1 encryption. */
 export interface MJKMSGV1RecipientPublicKey extends MJKMSGV1Identity {
+  /** Raw KEM public key bytes for the suite-selected algorithm. */
   readonly kemPublicKey: Uint8Array;
 }
 
 /**
- * Decryption key material for one local recipient. The public key is required
- * to check the wire fingerprint before decapsulation; the secret key is never
- * copied into or returned from an envelope.
+ * Public recipient fields plus matching local ML-KEM secret key material.
+ * The public key is required to check the wire fingerprint before decapsulation.
  */
 export interface MJKMSGV1RecipientPrivateKey extends MJKMSGV1RecipientPublicKey {
+  /** Raw private KEM key bytes; supplied only from an unlocked local account. */
   readonly kemSecretKey: Uint8Array;
 }
 
+/** Explicit suite-authorized compression settings for V1 encryption. */
 export interface MJKMSGV1CompressionOptions {
+  /** Suite-authorized codec identifier; defaults to the registered Zstandard codec. */
   readonly algorithm?: CompressionAlgorithmId;
+  /** Optional codec-specific compression level. */
   readonly level?: number;
 }
 
+/** Complete input contract for shared or per-recipient MJKMSG V1 encryption. */
 export interface MJKMSGV1EncryptOptions {
+  /** One to 128 distinct recipient identities, each with its matching KEM public key. */
   readonly recipients: readonly MJKMSGV1RecipientPublicKey[];
+  /** Plaintext bytes; the V1 hard maximum is 64 MiB before compression. */
   readonly plaintext: Uint8Array;
+  /** Optional sender identity metadata; not a signature and not implicitly a recipient. */
   readonly sender?: MJKMSGV1Identity | null;
+  /** Explicit media type; defaults to application/octet-stream. */
   readonly contentType?: string;
+  /** Explicit interpretation of plaintext bytes; defaults to opaque. */
   readonly contentEncoding?: MJKMSGV1ContentEncoding;
   /** Compression is opt-in. It is kept only when it reduces payload size. */
   readonly compression?: false | MJKMSGV1CompressionOptions;
+  /** Immutable V1 suite identifier; defaults to the approved V1 suite. */
   readonly suiteId?: string;
+  /** Optional immutable registry for controlled testing or application profiles. */
+  /** Optional immutable suite registry; defaults to the built-in approved V1 registry. */
   readonly suites?: CryptoSuiteRegistry;
 }
 
+/** Input contract for authenticated MJKMSG V1 recipient decryption. */
 export interface MJKMSGV1DecryptOptions {
+  /** Parsed logical envelope or canonical native V1 bytes. */
   readonly envelope: MJKMSGV1Envelope | Uint8Array;
+  /** Matching recipient identity and local secret KEM key material. */
   readonly recipient: MJKMSGV1RecipientPrivateKey;
   readonly suites?: CryptoSuiteRegistry;
 }
@@ -488,8 +504,8 @@ export async function encryptMJKMSGV1PerRecipient(
   }
 }
 
-/** Encrypt and return the canonical .mjkmsg deterministic-CBOR bytes. */
-export async function encryptMJKMSGV1SharedToCBOR(
+/** Encrypt and return the canonical .mjkmsg bytes. */
+export async function encryptMJKMSGV1SharedToMJKMSG(
   options: MJKMSGV1EncryptOptions,
 ): Promise<Uint8Array> {
   const envelope = await encryptMJKMSGV1Shared(options);

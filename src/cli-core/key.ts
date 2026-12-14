@@ -9,6 +9,7 @@ import { getPassphrase } from "./prompt.js";
 
 const MJKKEY_MAGIC = new TextEncoder().encode("MJKKEY");
 
+/** Load a bounded Majik Key JSON or native MJKKEY account file. */
 export async function loadMajikKey(path: string): Promise<MajikKey> {
   const bytes = await readBoundedFile(path, MAX_CLI_KEY_BYTES);
   try {
@@ -32,6 +33,7 @@ export async function loadMajikKey(path: string): Promise<MajikKey> {
   }
 }
 
+/** Extract the normalized V1 recipient identity and ML-KEM public key from an account. */
 export function toMJKMSGRecipient(key: MajikKey): MJKMSGV1RecipientPublicKey {
   if (!key.hasKey(KeyId.ML_KEM_768)) {
     throw new CliError("Majik Key account does not contain an ML-KEM-768 public key.");
@@ -43,6 +45,7 @@ export function toMJKMSGRecipient(key: MajikKey): MJKMSGV1RecipientPublicKey {
   };
 }
 
+/** Unlock a CLI-loaded account using an approved passphrase input source. */
 export async function unlockMajikKey(
   key: MajikKey,
   passphraseStdin = false,
@@ -56,6 +59,7 @@ export async function unlockMajikKey(
   }
 }
 
+/** Extract V1 recipient identity and unlocked private ML-KEM material for decryption. */
 export function toMJKMSGDecryptionIdentity(key: MajikKey): MJKMSGV1RecipientPrivateKey {
   if (key.isLocked) throw new CliError("Majik Key must be unlocked before decryption.");
   if (!key.hasKey(KeyId.ML_KEM_768)) {
@@ -69,6 +73,7 @@ export function toMJKMSGDecryptionIdentity(key: MajikKey): MJKMSGV1RecipientPriv
   };
 }
 
+/** Lock an account after CLI use, including operation failure paths. */
 export function lockMajikKey(key: MajikKey): void {
   try {
     if (key.isUnlocked) key.lock();

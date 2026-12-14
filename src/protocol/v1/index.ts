@@ -25,7 +25,7 @@ export {
   MJKMSG_V1_KEM_KEY_ID,
   encryptMJKMSGV1Shared,
   encryptMJKMSGV1PerRecipient,
-  encryptMJKMSGV1SharedToCBOR,
+  encryptMJKMSGV1SharedToMJKMSG,
   decryptMJKMSGV1,
   serializeMJKMSGV1Envelope,
   parseMJKMSGV1Envelope,

@@ -1,23 +1,28 @@
 # Majik Envelope
 
-**Majik Envelope** implements the MJKMSG encrypted-message format used by the Majikah ecosystem. The current writer is MJKMSG V1: deterministic CBOR, ML-KEM-768 key establishment, HKDF-SHA-256 recipient wrapping-key derivation, and AES-256-GCM authenticated encryption.
+[![Developed by Zelijah](https://img.shields.io/badge/Developed%20by-Zelijah-red?logo=github&logoColor=white&style=for-the-badge)](https://thezelijah.world) ![GitHub Sponsors](https://img.shields.io/github/sponsors/jedlsf?style=for-the-badge&label=Sponsors&link=https%3A%2F%2Fgithub.com%2Fsponsors%2Fjedlsf)
 
-MJKMSG V1 supports bounded byte payloads, UTF-8 text, shared multi-recipient distribution, and independent per-recipient envelopes. Optional Zstandard compression is disabled by default.
+![npm](https://img.shields.io/npm/v/@majikah/majik-envelope) ![npm downloads](https://img.shields.io/npm/dm/@majikah/majik-envelope) [![Socket Badge](https://badge.socket.dev/npm/package/@majikah/majik-envelope)](https://badge.socket.dev/npm/package/@majikah/majik-envelope) [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0) ![TypeScript](https://img.shields.io/badge/TypeScript-Ready-blue)
 
-> **Protocol status:** MJKMSG V1 is the current new-format writer. Historical V3 envelopes remain readable and decryptable through a read-only compatibility adapter. V2 is reserved. An independent cryptographic review is still required before making production-readiness claims.
+[![IANA MJKMSG](https://img.shields.io/badge/IANA-vnd.majikah.mjkmsg-green?style=for-the-badge)](https://www.iana.org/assignments/media-types/application/vnd.majikah.mjkmsg)
 
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
-![TypeScript](https://img.shields.io/badge/TypeScript-Ready-blue)
+**Majik Envelope** is the encrypted-message envelope library used by the Majikah ecosystem. Version **1.0.0** is the first stable package release and makes MJKMSG V1 the default writer.
+
+MJKMSG V1 uses deterministic CBOR, ML-KEM-768, HKDF-SHA-256, AES-256-GCM, and SHA-256. It supports bounded binary and UTF-8 payloads, shared multi-recipient delivery, and independent per-recipient envelopes. Zstandard compression is optional and disabled by default.
+
+Historical MJKMSG V3 envelopes remain readable and decryptable through a read-only compatibility adapter. V1 is the only new-format writer.
+
+[![Click here for the full API reference](https://img.shields.io/badge/Click_here_for_the_full_API_reference-EA7F05?style=for-the-badge)](./API_REFERENCE.md)
+
+---
 
 ## Documentation
 
-- [MJKMSG Specification](./MJKMSG_SPEC.md) — consolidated protocol and file-format specification.
-- [MJKMSG V1 Wire Specification](./docs/MJKMSG_V1_WIRE_SPEC.md) — exact deterministic-CBOR maps, transcripts, and limits.
-- [Compatibility and Migration](./docs/COMPATIBILITY.md) — V1/V3 parsing and API migration policy.
-- [Security Review](./docs/SECURITY_REVIEW.md) — threat model, limitations, and review requirements.
-- [CLI Design](./docs/CLI_DESIGN.md) — command behavior and filesystem/passphrase safety.
-- [Cryptographic Handler Contracts](./docs/CRYPTO_HANDLER_CONTRACTS.md) — KEM, AEAD, KDF, hash, compression, and suite registries.
-- [Masterplan](./MASTERPLAN.md) — architecture and implementation sequence.
+- [API Reference](./API_REFERENCE.md) — public classes, types, functions, cryptographic registries, compatibility parsing, and examples.
+- [MJKMSG Specification](./MJKMSG_SPEC.md) — normative protocol, deterministic-CBOR wire format, transcripts, and resource ceilings.
+- [Security](./SECURITY.md) — security model, trust boundaries, limitations, operational safety, and audit requirements.
+- [CLI Reference](./CLI_REFERENCE.md) — command syntax, options, passphrase handling, JSON results, and file limits.
+- [Changelog](./CHANGELOG.md) — package release history.
 
 ## Installation
 
@@ -25,61 +30,56 @@ MJKMSG V1 supports bounded byte payloads, UTF-8 text, shared multi-recipient dis
 npm install @majikah/majik-envelope
 ~~~
 
-The package provides the JavaScript/TypeScript API and a Node.js executable named `mjkmsg`.
+The package is ESM and includes TypeScript declarations. The cryptographic and parsing APIs use browser-compatible Web Platform primitives. The executable CLI is Node.js-only and is published as **mjkmsg**.
 
 ## Quick start
 
-The cryptographic core accepts normalized identity fields and raw ML-KEM key bytes. A Majik Key account is the source of those values; an application integrating Majik Key must verify account-to-key ownership before calling the core.
+The core API accepts normalized identity fields and raw ML-KEM key bytes. Resolve these values from one trusted Majik Key account; the integration layer is responsible for ensuring the identity fields and KEM key belong to that account.
 
 ~~~ts
 import { KeyId, MajikKey } from "@majikah/majik-key";
 import { MajikEnvelope } from "@majikah/majik-envelope";
 
-const recipientAccount = await MajikKey.fromJSON(recipientAccountJson);
+const recipient = await MajikKey.fromJSON(recipientAccountJson);
 
 const envelope = await MajikEnvelope.encrypt({
   recipients: [{
-    identityFingerprint: recipientAccount.fingerprint,
-    identityPublicKey: recipientAccount.publicKeyBase64,
-    kemPublicKey: recipientAccount.getPublicKey(KeyId.ML_KEM_768),
+    identityFingerprint: recipient.fingerprint,
+    identityPublicKey: recipient.publicKeyBase64,
+    kemPublicKey: recipient.getPublicKey(KeyId.ML_KEM_768),
   }],
   plaintext: new TextEncoder().encode("Hello from MJKMSG V1."),
   contentType: "text/plain",
   contentEncoding: "utf-8",
 });
 
-// Native .mjkmsg bytes: exactly one deterministic-CBOR envelope.
-const binary = envelope.toMJKMSG();
-
-// Scanner transport: prefix + Base64 of those exact bytes.
-const scanner = envelope.toMJKMSGString();
+// Native .mjkmsg bytes and scanner transport carry the same logical envelope.
+const nativeBytes = envelope.toMJKMSG();
+const scannerString = envelope.toMJKMSGString();
 ~~~
 
-The native representation is the canonical MJKMSG V1 byte sequence. The scanner string is a transport wrapper; it is not a second serialization format.
-
-## Decrypt
-
-A recipient account must be unlocked before obtaining its private ML-KEM key. The high-level application should obtain the public and private material from the same validated Majik Key account.
+For decryption, unlock the same recipient account and provide its matching public identity values and private ML-KEM key:
 
 ~~~ts
-await recipientAccount.unlock(passphrase);
-
-const parsed = MajikEnvelope.fromMJKMSG(binary);
-const plaintext = await parsed.decryptText({
-  identityFingerprint: recipientAccount.fingerprint,
-  identityPublicKey: recipientAccount.publicKeyBase64,
-  kemPublicKey: recipientAccount.getPublicKey(KeyId.ML_KEM_768),
-  kemSecretKey: recipientAccount.getPrivateKey(KeyId.ML_KEM_768),
-});
-
-recipientAccount.lock();
+await recipient.unlock(passphrase);
+try {
+  const plaintext = await MajikEnvelope.fromMJKMSG(nativeBytes).decryptText({
+    identityFingerprint: recipient.fingerprint,
+    identityPublicKey: recipient.publicKeyBase64,
+    kemPublicKey: recipient.getPublicKey(KeyId.ML_KEM_768),
+    kemSecretKey: recipient.getPrivateKey(KeyId.ML_KEM_768),
+  });
+  console.log(plaintext);
+} finally {
+  recipient.lock();
+}
 ~~~
 
-For arbitrary bytes, use `decrypt()` instead of `decryptText()`. Text decoding is allowed only when the authenticated content descriptor declares UTF-8.
+Use decrypt() for arbitrary binary content. decryptText() accepts only envelopes whose authenticated content descriptor declares UTF-8.
 
-## Shared and per-recipient distribution
+## Multi-recipient delivery
 
-**Shared mode** encrypts content once and independently wraps the same CEK for every recipient.
+Shared mode encrypts the content once and wraps its CEK for every recipient:
 
 ~~~ts
 const shared = await MajikEnvelope.encryptShared({
@@ -88,7 +88,7 @@ const shared = await MajikEnvelope.encryptShared({
 });
 ~~~
 
-**Per-recipient mode** creates independent envelopes. Every output has one recipient, a fresh envelope ID, CEK, KEM encapsulation, wrapper nonce, content nonce, and ciphertext.
+Per-recipient mode produces independent one-recipient envelopes:
 
 ~~~ts
 const deliveries = await MajikEnvelope.encryptPerRecipient({
@@ -97,77 +97,71 @@ const deliveries = await MajikEnvelope.encryptPerRecipient({
 });
 ~~~
 
-The sender is not implicitly included as a recipient. Add the sender explicitly when sender-side decryption is required.
+The sender is not implicitly a recipient. Include the sender explicitly when sender-side decryption is required.
 
-## Parse and dispatch
+## Reading V1 and historical V3
 
-Use the V1-only methods when the caller expects a V1 object:
-
-~~~ts
-const envelope = MajikEnvelope.fromMJKMSG(binary);
-const scannerEnvelope = MajikEnvelope.fromMJKMSGString(scanner);
-~~~
-
-Use the dispatch functions when historical V3 input may also be encountered:
+Use the dispatch API when data may contain either generation:
 
 ~~~ts
 import { parseMJKMSG, parseMJKMSGString } from "@majikah/majik-envelope";
 
-const parsed = parseMJKMSG(binary);
+const parsedBinary = parseMJKMSG(nativeBytes);
+const parsedScanner = parseMJKMSGString(scannerString);
 
-if (parsed.version === 1) {
-  // parsed.envelope is MajikEnvelope (V1).
+if (parsedBinary.version === 1) {
+  // Current MJKMSG V1 facade.
 } else {
-  // parsed.envelope is MajikEnvelopeV3 (read-only compatibility adapter).
-  // It supports decrypt and byte-preserving serialization only.
+  // Read-only historical V3 adapter.
 }
 ~~~
 
-The dispatcher does not retry another parser after a format, schema, or authentication failure. Legacy V3 is readable; its historical writer is not exposed by the package root API.
+Parsing and inspection are structural operations. Only successful decryption authenticates the encrypted content. The dispatcher does not fall back to another parser after failure.
 
 ## CLI
 
-The Node-only `mjkmsg` executable supports:
+Install globally to use the executable:
 
 ~~~bash
-# Encrypt to one recipient or repeat --recipient for multiple recipients.
-mjkmsg encrypt ./message.txt --recipient ./alice.mjkkey --utf8 --content-type text/plain
-
-# Encrypt once and wrap for multiple recipients.
-mjkmsg encrypt ./message.bin --recipient ./alice.mjkkey --recipient ./bob.mjkkey --distribution shared
-
-# Create one independent envelope for each recipient.
-mjkmsg encrypt ./message.bin --recipient ./alice.mjkkey --recipient ./bob.mjkkey --distribution per-recipient
-
-# Decrypt an envelope.
-mjkmsg decrypt ./message.mjkmsg --key ./alice.mjkkey
-
-# Inspect public metadata without authenticating ciphertext.
-mjkmsg inspect ./message.mjkmsg
-
-# Convert native bytes to the scanner representation.
-mjkmsg convert ./message.mjkmsg --to scanner
-
-# List registered algorithms and the approved default suite.
-mjkmsg algorithms
+npm install --global @majikah/majik-envelope
+mjkmsg --help
 ~~~
 
-For decryption, the CLI accepts the `MAJIK_ENVELOPE_PASSPHRASE` environment variable, `--passphrase-stdin`, or a hidden terminal prompt. It never accepts passphrases as command-line arguments. Outputs are written atomically and existing files are not replaced unless `--overwrite` is explicitly provided.
+The CLI supports encrypt, decrypt, inspect, validate, convert, and algorithms commands. It uses bounded file reads, atomic output writes, explicit overwrite controls, and hidden/stdin/environment passphrase sources. See the [CLI Reference](./CLI_REFERENCE.md).
 
-## Security and compatibility notes
+[![Full CLI guide](https://img.shields.io/badge/Read_the_Full_CLI_Guide-EA7F05?style=for-the-badge)](./CLI_README.md)
 
-- MJKMSG V1 authenticates encrypted content and recipient wrappers using AES-256-GCM and domain-separated deterministic-CBOR transcripts.
-- Sender metadata is a claim, not a signature.
-- Shared mode exposes the recipient list.
-- V1 does not provide replay protection or forward secrecy against later compromise of a long-term recipient secret key.
-- Compression is opt-in because ciphertext length can leak information.
-- The core validates identity string shape and binds identity values into transcripts. The higher-level identity adapter is responsible for proving that an account owns the supplied KEM key.
-- Passing automated tests is not an independent cryptographic audit.
+## Security status
 
-See [MJKMSG_SPEC.md](./MJKMSG_SPEC.md) for the complete normative format definition.
+MJKMSG V1 uses standardized cryptographic primitives and authenticated transcripts, but the format does not itself provide sender authentication, replay protection, forward secrecy against later compromise of long-term recipient keys, hidden recipient lists in shared mode, or traffic-analysis resistance. An independent cryptographic review is required before making production-readiness claims.
+
+See [SECURITY.md](./SECURITY.md) for the full security model and safe claim guidance.
+
+## Contributing
+
+If you want to contribute or help extend support to more platforms or file formats, reach out via email. All contributions are welcome!
+
+---
 
 ## License
 
 [Apache-2.0](LICENSE) — free for personal and commercial use.
 
-Developed by [Majikah Solutions OPC](https://majikah.solutions).
+---
+
+## Author
+
+Developed by **Josef Elijah Fabian (Zelijah)** | [Majikah Solutions OPC](https://majikah.solutions/about)
+
+**Developer**: [Josef Elijah Fabian](https://github.com/jedlsf)
+**GitHub**: [https://github.com/Majikah](https://github.com/Majikah)
+**Project Repository**: [https://github.com/Majikah/majik-envelope](https://github.com/Majikah/majik-envelope)
+
+---
+
+## Contact
+
+- **Business Email**: [business@majikah.solutions](mailto:business@majikah.solutions)
+- **Official Website**: [https://www.thezelijah.world](https://www.thezelijah.world)
+- **Majikah Ecosystem**: [https://majikah.solutions](https://majikah.solutions)
+

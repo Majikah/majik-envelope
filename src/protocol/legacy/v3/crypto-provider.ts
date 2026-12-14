@@ -11,8 +11,10 @@ import {
   mlKemEncapsulate as majikKeyMlKemEncapsulate,
 } from "@majikah/majik-key";
 
-export const IV_LENGTH = 12;
+export /** Historical V3 AES-GCM nonce length in bytes. */
+const IV_LENGTH = 12;
 
+/** @internal Generate legacy V3 random byte material. */
 export function generateRandomBytes(length: number): Uint8Array {
   if (!Number.isSafeInteger(length) || length < 1) {
     throw new TypeError("Random byte length must be a positive safe integer");
@@ -22,6 +24,7 @@ export function generateRandomBytes(length: number): Uint8Array {
   return output;
 }
 
+/** @internal Historical V3 AES-GCM encryption primitive. */
 export function aesGcmEncrypt(
   keyBytes: Uint8Array,
   iv: Uint8Array,
@@ -38,6 +41,7 @@ export function aesGcmEncrypt(
   }
 }
 
+/** @internal Historical V3 AES-GCM authenticated decryption primitive. */
 export function aesGcmDecrypt(
   keyBytes: Uint8Array,
   iv: Uint8Array,
@@ -54,6 +58,7 @@ export function aesGcmDecrypt(
   }
 }
 
+/** @internal Historical V3 ML-KEM-768 encapsulation adapter. */
 export function mlKemEncapsulate(recipientPublicKey: Uint8Array): {
   sharedSecret: Uint8Array;
   cipherText: Uint8Array;
@@ -61,6 +66,7 @@ export function mlKemEncapsulate(recipientPublicKey: Uint8Array): {
   return majikKeyMlKemEncapsulate(recipientPublicKey);
 }
 
+/** @internal Historical V3 ML-KEM-768 decapsulation adapter. */
 export function mlKemDecapsulate(
   cipherText: Uint8Array,
   recipientSecretKey: Uint8Array,

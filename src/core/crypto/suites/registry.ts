@@ -6,6 +6,10 @@ import type { CompressionCodecRegistry } from "../compression/registry.js";
 import type { HashHandlerRegistry } from "../hash/registry.js";
 import type { CryptoSuiteV1 } from "./types.js";
 
+/**
+ * Primitive registries used to verify that every suite handler is available,
+ * compatible, and registered before a suite can be accepted.
+ */
 export interface CryptoSuiteRegistryDependencies {
   readonly kems: KEMHandlerRegistry;
   readonly encryptions: EncryptionHandlerRegistry;
@@ -19,6 +23,11 @@ export interface CryptoSuiteRegistryDependencies {
  * Every identifier must resolve through its corresponding primitive registry.
  */
 export class CryptoSuiteRegistry extends ImmutableHandlerRegistry<CryptoSuiteV1> {
+  /**
+   * Validate suite identifiers and ensure every referenced primitive exists.
+   * @param suites - Candidate protocol-version-scoped suites.
+   * @param dependencies - Immutable registries used to validate suite members.
+   */
   constructor(
     suites: readonly CryptoSuiteV1[],
     dependencies: CryptoSuiteRegistryDependencies,
@@ -86,6 +95,7 @@ export class CryptoSuiteRegistry extends ImmutableHandlerRegistry<CryptoSuiteV1>
     super(normalized, (suite) => suite.id, "crypto suite");
   }
 
+  /** Resolve a required suite or throw when the identifier is not approved. */
   require(id: string): CryptoSuiteV1 {
     const suite = this.get(id);
     if (!suite) throw new TypeError(`Unsupported MJKMSG V1 crypto suite: ${id}`);

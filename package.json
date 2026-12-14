@@ -2,7 +2,7 @@
   "name": "@majikah/majik-envelope",
   "type": "module",
   "description": "MJKMSG V1 encrypted-message envelopes with deterministic CBOR, ML-KEM-768, HKDF-SHA-256, AES-256-GCM, and multi-recipient distribution.",
-  "version": "0.3.0",
+  "version": "1.0.0",
   "license": "Apache-2.0",
   "author": "Zelijah",
   "main": "./dist/index.js",
@@ -16,7 +16,12 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "API_REFERENCE.md",
+    "SECURITY.md",
+    "CLI_REFERENCE.md",
+    "MJKMSG_SPEC.md",
+    "CHANGELOG.md"
   ],
   "bin": {
     "mjkmsg": "./dist/cli/index.js"
@@ -55,20 +60,19 @@
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "prepublishOnly": "npm run build",
-    "package": "npm run build && npm version patch && git push && git push --tags",
     "test": "vitest run",
     "test:watch": "vitest",
     "release:check": "npm run typecheck && npm test && npm run build && npm pack --dry-run"
   },
   "dependencies": {
-    "@bokuweb/zstd-wasm": "^0.0.27",
+    "@bokuweb/zstd-wasm": "^0.0.28",
     "@majikah/majik-contact": "^1.0.0",
     "@majikah/majik-key": "^1.4.0",
     "@noble/hashes": "^2.5.0",
     "@stablelib/aes": "^2.0.1",
     "@stablelib/gcm": "^2.0.1",
-    "fflate": "^0.8.3",
-    "@structured-world/structured-zstd": "^0.4.4"
+    "@structured-world/structured-zstd": "^0.5.0",
+    "fflate": "^0.8.3"
   },
   "devDependencies": {
     "@types/node": "^26.6.4",

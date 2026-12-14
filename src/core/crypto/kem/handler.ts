@@ -1,17 +1,21 @@
 import type { KeyId, KeyStatus } from "@majikah/majik-key";
 import type { ByteLengthConstraint, MaybePromise } from "../handler-types.js";
 
+/** Public and secret key, encapsulation, and shared-secret sizes. */
 export interface KEMHandlerSizes {
   readonly publicKey: ByteLengthConstraint;
   readonly secretKey: ByteLengthConstraint;
   readonly encapsulation: ByteLengthConstraint;
   readonly sharedSecret: ByteLengthConstraint;
 }
+/** Public-key input for a KEM encapsulation operation. */
 export interface KEMEncapsulateInput { readonly publicKey: Uint8Array; }
+/** Ciphertext and secret-key input for KEM decapsulation. */
 export interface KEMDecapsulateInput {
   readonly encapsulation: Uint8Array;
   readonly secretKey: Uint8Array;
 }
+/** Encapsulation output; sharedSecret is sensitive and must be cleared by callers. */
 export interface KEMEncapsulationResult {
   readonly encapsulation: Uint8Array;
   readonly sharedSecret: Uint8Array;

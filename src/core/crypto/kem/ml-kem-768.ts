@@ -8,9 +8,13 @@ import { secureFill } from "../zeroize.js";
 import type { KEMDecapsulateInput, KEMEncapsulateInput, KEMHandler } from "./handler.js";
 
 const definition = KEY_ALGORITHMS[KeyId.ML_KEM_768];
+/** ML-KEM-768 encapsulation public-key size in bytes. */
 export const ML_KEM_768_PUBLIC_KEY_BYTES = 1184;
+/** ML-KEM-768 decapsulation secret-key size in bytes. */
 export const ML_KEM_768_SECRET_KEY_BYTES = 2400;
+/** ML-KEM-768 encapsulation ciphertext size in bytes. */
 export const ML_KEM_768_ENCAPSULATION_BYTES = 1088;
+/** ML-KEM-768 shared-secret size in bytes. */
 export const ML_KEM_768_SHARED_SECRET_BYTES = 32;
 
 /** ML-KEM-768 adapter backed only by Majik Key's exported primitive. */

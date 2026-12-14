@@ -47,6 +47,7 @@ export interface MajikIdentity {
   mlKemSecretKey: Uint8Array; // 2400 bytes — ML-KEM-768 secret key
 }
 
+/** @internal Legacy V3 writer inputs retained for compatibility tests only. */
 export interface EncryptOptions {
   plaintext: string;
   recipients: MajikRecipient[]; // 1 = solo, 2+ = group
@@ -55,42 +56,17 @@ export interface EncryptOptions {
 }
 
 /**
- * MajikEnvelope
- * ----------------
+ * @internal Historical V3 implementation retained for read-only compatibility.
  *
- * Post-quantum envelope encryption for Majik Message.
- * ML-KEM-768 (FIPS-203) exclusively. No legacy paths.
- *
- * Two methods:
- *   MajikEnvelope.encrypt(options) → MajikEnvelope
- *   envelope.decrypt(identity)     → string
- *
- * Single vs group is automatic — driven by recipients.length.
- * Compression is transparent — always applied, always stripped on decrypt.
- *
- * Binary format
- * [1 byte: version=3][32 bytes: fingerprint][N bytes: JSON payload]
- *
- * Scanner string
- *   ~*$MJKMSG:<base64 of binary>
- *
- * Single payload
- *   { iv, ciphertext, mlKemCipherText }
- *   → sharedSecret = decapsulate(mlKemCipherText, secretKey)
- *   → plaintext    = AES-GCM-decrypt(sharedSecret, iv, ciphertext)
- *
- * Group payload
- *   { iv, ciphertext, keys: [{ fingerprint, mlKemCipherText, encryptedAesKey }] }
- *   → sharedSecret   = decapsulate(mlKemCipherText, secretKey)
- *   → aesKey         = encryptedAesKey XOR sharedSecret
- *   → plaintext      = AES-GCM-decrypt(aesKey, iv, ciphertext)
+ * The package-root adapter exposes parsing, inspection, byte-preserving
+ * serialization, and decryption only. New messages must use the V1 facade.
  */
-/** @deprecated Legacy V3 writer retained only during migration to the MJKMSG V1 facade. */
 export class MajikEnvelope {
   private readonly _fingerprint: string;
   private readonly _payload: EnvelopePayload;
   private _plaintext?: string;
 
+  /** @internal Create the legacy V3 representation from validated historical fields. */
   private constructor(
     fingerprint: string,
     payload: EnvelopePayload,
@@ -103,18 +79,23 @@ export class MajikEnvelope {
 
   // ── Getters ───────────────────────────────────────────────────────────────
 
+  /** Return the historical envelope identity fingerprint. */
   get fingerprint(): MajikKeyFingerprint {
     return this._fingerprint;
   }
+  /** @deprecated Historical in-memory plaintext cache; never serialized by V1. */
   get plaintext(): string | undefined {
     return this._plaintext;
   }
+  /** Return whether this legacy payload contains group recipient entries. */
   get isGroup(): boolean {
     return "keys" in this._payload;
   }
+  /** Return whether this legacy payload contains one recipient. */
   get isSingle(): boolean {
     return !this.isGroup;
   }
+  /** Return the historical V3 protocol version. */
   get version(): 3 {
     return VERSION;
   }
@@ -133,7 +114,8 @@ export class MajikEnvelope {
    *   Per recipient: encapsulate → encryptedAesKey = aesKey XOR sharedSecret.
    *   Result: { iv, ciphertext, keys: [...] }
    *
-   * @throws MajikEnvelopeError on empty plaintext, missing recipients, bad key sizes
+   * @throws MajikEnvelopeError on empty plaintext, missing recipients, bad key sizes.
+   * @internal Historical V3 writer; never use for new application messages.
    */
   static async encrypt(options: EncryptOptions): Promise<MajikEnvelope> {
     const {
@@ -246,7 +228,8 @@ export class MajikEnvelope {
    * garbage shared secret, which causes AES-GCM authentication to fail.
    * That surfaces here as a MajikEnvelopeError.
    *
-   * @throws MajikEnvelopeError on wrong key, missing key entry, or corrupted data
+   * @throws MajikEnvelopeError on wrong key, missing key entry, or corrupted data.
+   * @internal Used only by the public read-only V3 adapter.
    */
   async decrypt(identity: MajikIdentity): Promise<string> {
     if (identity.mlKemSecretKey.length !== ML_KEM_SK_LEN) {
@@ -322,6 +305,7 @@ export class MajikEnvelope {
     }
   }
 
+  /** @internal Convert a legacy Contact object into the historical V3 recipient shape. */
   static async buildMajikRecipientFromContact(
     contact: MajikContact,
   ): Promise<MajikRecipient> {
@@ -342,6 +326,7 @@ export class MajikEnvelope {
     };
   }
 
+  /** @internal Convert legacy Contact objects into unique historical V3 recipients. */
   static async buildMajikRecipientsFromContacts(
     contacts: MajikContact[],
   ): Promise<MajikRecipient[]> {
@@ -388,7 +373,7 @@ export class MajikEnvelope {
     return `${PREFIX}:${arrayBufferToBase64(this.toBinary())}`;
   }
 
-  /** Binary: [1-byte version][32-byte fingerprint][JSON payload bytes] */
+  /** Serialize the historical V3 header and JSON payload into its original binary form. */
   toBinary(): ArrayBuffer {
     const version = new Uint8Array([VERSION]);
     const fingerprint = new Uint8Array(base64ToArrayBuffer(this._fingerprint));
@@ -404,7 +389,7 @@ export class MajikEnvelope {
     return out.buffer as ArrayBuffer;
   }
 
-  /** JSON — for storage (EnvelopeCache, IDB). */
+  /** Serialize the historical V3 cache representation (including deprecated plaintext cache). */
   toJSON(): MajikEnvelopeJSON {
     return {
       version: VERSION,
@@ -416,7 +401,7 @@ export class MajikEnvelope {
 
   // ── PARSING ───────────────────────────────────────────────────────────────
 
-  /** Parse from scanner string: ~*$MJKMSG:<base64> */
+  /** Parse the historical V3 scanner string from a Base64-wrapped binary envelope. */
   static fromScannerString(str: string): MajikEnvelope {
     const match = PREFIX_REGEX.exec(str.trim());
     if (!match) {
@@ -432,7 +417,7 @@ export class MajikEnvelope {
     }
   }
 
-  /** Parse from binary blob. */
+  /** Parse the legacy V3 binary header and its bounded JSON payload. */
   static fromBinary(blob: ArrayBuffer): MajikEnvelope {
     const view = new Uint8Array(blob);
 
@@ -468,7 +453,7 @@ export class MajikEnvelope {
     return new MajikEnvelope(fingerprint, payload);
   }
 
-  /** Restore from stored JSON. */
+  /** Restore a historical V3 JSON cache payload after validating its encrypted payload. */
   static fromJSON(json: MajikEnvelopeJSON): MajikEnvelope {
     if (json.version !== VERSION) {
       throw new MajikEnvelopeError(
@@ -481,6 +466,7 @@ export class MajikEnvelope {
 
   // ── PRIVATE: Payload validation ───────────────────────────────────────────
 
+  /** @internal Reject malformed legacy V3 single-recipient or group payload structures. */
   private static _assertPayload(p: unknown): asserts p is EnvelopePayload {
     if (typeof p !== "object" || !p) {
       throw new MajikEnvelopeError("Payload must be an object");

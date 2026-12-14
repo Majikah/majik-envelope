@@ -17,6 +17,7 @@ import type {
 } from "./protocol/v1/encryption.js";
 import type { MJKMSGV1Envelope } from "./protocol/v1/types.js";
 
+/** Canonical scanner transport prefix for native MJKMSG envelope bytes. */
 export const MJKMSG_SCANNER_PREFIX = "~*$MJKMSG:" as const;
 const MAX_SCANNER_STRING_CHARS =
   MJKMSG_SCANNER_PREFIX.length + Math.ceil(MJKMSG_V1_MAX_ENVELOPE_BYTES / 3) * 4;
@@ -78,36 +79,45 @@ function scannerBytes(value: unknown): Uint8Array {
  * bytes. Plaintext and private key material are never cached on this object.
  */
 export class MajikEnvelope {
+  /** Validated logical V1 payload; callers receive defensive copies through data. */
   readonly #envelope: MJKMSGV1Envelope;
 
+  /** @internal Instances are created only by validated encryption and parsing factories. */
   private constructor(envelope: MJKMSGV1Envelope) {
     this.#envelope = validateMJKMSGV1Envelope(envelope);
   }
 
+  /** Protocol generation represented by this facade instance. */
   get version(): 1 {
     return 1;
   }
 
+  /** MJKMSG protocol version, currently fixed at 1. */
   get protocolVersion(): 1 {
     return this.#envelope.protocolVersion;
   }
 
+  /** MJKMSG logical schema revision, currently fixed at 1. */
   get schemaVersion(): 1 {
     return this.#envelope.schemaVersion;
   }
 
+  /** Immutable cryptographic suite selected for this envelope. */
   get suiteId(): string {
     return this.#envelope.suiteId;
   }
 
+  /** Shared or per-recipient content-key distribution mode. */
   get distributionMode(): MJKMSGV1Envelope["distributionMode"] {
     return this.#envelope.distributionMode;
   }
 
+  /** Number of recipients represented by this envelope. */
   get recipientCount(): number {
     return this.#envelope.recipients.length;
   }
 
+  /** A defensive copy of the 16-byte envelope identifier. */
   get envelopeId(): Uint8Array {
     return Uint8Array.from(this.#envelope.envelopeId);
   }
@@ -122,6 +132,11 @@ export class MajikEnvelope {
     return new MajikEnvelope(await encryptMJKMSGV1Shared(options));
   }
 
+  /**
+   * Explicit alias for MajikEnvelope.encrypt; always writes shared mode.
+   * @param options - Normalized recipient keys, plaintext bytes, and optional metadata.
+   * @returns A validated shared-mode envelope.
+   */
   static async encryptShared(options: MJKMSGV1EncryptOptions): Promise<MajikEnvelope> {
     return MajikEnvelope.encrypt(options);
   }
@@ -134,7 +149,12 @@ export class MajikEnvelope {
     return Object.freeze(envelopes.map((envelope) => new MajikEnvelope(envelope)));
   }
 
-  /** Decrypt this envelope for the matching normalized local identity. */
+  /**
+   * Authenticate and decrypt the content for the matching local recipient.
+   * @param recipient - Identity fields and private KEM key from the same validated account.
+   * @returns Authenticated plaintext bytes; the caller owns and should clear the buffer.
+   * @throws {MajikEnvelopeError} If identity binding, recipient selection, or AEAD authentication fails.
+   */
   async decrypt(recipient: MJKMSGV1RecipientPrivateKey): Promise<Uint8Array> {
     const options: MJKMSGV1DecryptOptions = {
       envelope: this.#envelope,
@@ -143,7 +163,12 @@ export class MajikEnvelope {
     return decryptMJKMSGV1(options);
   }
 
-  /** Decrypt as UTF-8 only when the authenticated content descriptor says utf-8. */
+  /**
+   * Authenticate, decrypt, and strictly decode UTF-8 content.
+   * @param recipient - Identity fields and private KEM key from the same validated account.
+   * @returns The authenticated UTF-8 plaintext.
+   * @throws {MajikEnvelopeError} If the content is not declared UTF-8 or authentication fails.
+   */
   async decryptText(recipient: MJKMSGV1RecipientPrivateKey): Promise<string> {
     if (this.#envelope.content.contentEncoding !== "utf-8") {
       throw new MajikEnvelopeError(
@@ -163,7 +188,10 @@ export class MajikEnvelope {
     return encodeMJKMSGV1Envelope(this.#envelope);
   }
 
-  /** Serialize the exact same canonical MJKMSG bytes as a scanner string. */
+  /**
+   * Encode the exact native MJKMSG bytes as the canonical scanner representation.
+   * @returns The MJKMSG prefix followed by standard padded Base64.
+   */
   toMJKMSGString(): string {
     return MJKMSG_SCANNER_PREFIX + encodeBase64(this.toMJKMSG());
   }
@@ -179,7 +207,12 @@ export class MajikEnvelope {
     return new MajikEnvelope(decodeMJKMSGV1Envelope(bytes));
   }
 
-  /** Parse a V1 scanner string. Legacy V3 dispatch is provided by parseMJKMSGString(). */
+  /**
+   * Parse a V1 scanner representation into a validated envelope.
+   * @param input - A canonical MJKMSG scanner string containing V1 bytes.
+   * @returns A validated MJKMSG V1 envelope.
+   * @throws {MajikEnvelopeError} If the input is malformed or contains another generation.
+   */
   static fromMJKMSGString(input: string): MajikEnvelope {
     const bytes = scannerBytes(input);
     try {
@@ -189,7 +222,10 @@ export class MajikEnvelope {
     }
   }
 
-  /** Safe public metadata summary; does not include plaintext or private material. */
+  /**
+   * Return public structural metadata without authenticating ciphertext.
+   * The returned summary deliberately reports authenticated=false.
+   */
   inspect(): Readonly<Record<string, unknown>> {
     return Object.freeze({
       format: "MJKMSG",

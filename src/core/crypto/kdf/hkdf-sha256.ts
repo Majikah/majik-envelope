@@ -4,8 +4,11 @@ import { assertByteArray, assertPositiveInteger } from "../registry-utils.js";
 import { secureFill } from "../zeroize.js";
 import type { KeyDerivationHandler, KeyDerivationInput } from "./handler.js";
 
+/** Stable namespaced identifier for HKDF using SHA-256. */
 export const HKDF_SHA256_ID = "kdf:hkdf-sha256" as const;
+/** SHA-256 output length in bytes. */
 export const HKDF_SHA256_HASH_LENGTH = 32;
+/** Maximum output length permitted by this HKDF implementation. */
 export const HKDF_SHA256_MAX_OUTPUT_BYTES = 255 * HKDF_SHA256_HASH_LENGTH;
 
 /**

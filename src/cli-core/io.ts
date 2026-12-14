@@ -4,10 +4,14 @@ import type { FileHandle } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import { CliError } from "./errors.js";
 
+/** Hard upper bound for envelope/scanner input files accepted by the CLI. */
 export const MAX_CLI_INPUT_BYTES = 128 * 1024 * 1024;
+/** Hard upper bound for key-account files accepted by the CLI. */
 export const MAX_CLI_KEY_BYTES = 16 * 1024 * 1024 + 128;
+/** Hard upper bound for plaintext processed by one CLI operation. */
 export const MAX_CLI_PLAINTEXT_BYTES = 64 * 1024 * 1024;
 
+/** Resolve a non-empty user path against the current working directory. */
 export function resolvePath(path: string): string {
   if (typeof path !== "string" || path.trim() === "") {
     throw new CliError("A non-empty path is required.", 2);
@@ -15,6 +19,13 @@ export function resolvePath(path: string): string {
   return resolve(process.cwd(), path);
 }
 
+/**
+ * Read a regular file into memory after checking its size and file type.
+ * @param path - User-supplied path.
+ * @param maximum - Maximum permitted byte length.
+ * @returns The file bytes; the caller owns the returned buffer.
+ * @throws {CliError} If the file is missing, not regular, or exceeds the bound.
+ */
 export async function readBoundedFile(path: string, maximum = MAX_CLI_INPUT_BYTES): Promise<Uint8Array> {
   const absolute = resolvePath(path);
   let handle: FileHandle | undefined;
@@ -82,6 +93,7 @@ export async function writeAtomicFile(
   }
 }
 
+/** Create a private output directory and return its absolute path. */
 export async function ensureDirectory(path: string): Promise<string> {
   const absolute = resolvePath(path);
   await mkdir(absolute, { recursive: true, mode: 0o700 });
@@ -90,10 +102,12 @@ export async function ensureDirectory(path: string): Promise<string> {
   return absolute;
 }
 
+/** Derive a sibling output path from an input path and explicit suffix. */
 export function defaultOutputPath(input: string, suffix: string): string {
   return resolve(dirname(resolvePath(input)), basename(input) + suffix);
 }
 
+/** Normalize an untrusted identifier into a bounded, filesystem-safe filename part. */
 export function safeFilePart(value: string): string {
   const result = value.normalize("NFKD")
     .replace(/[^A-Za-z0-9_-]+/g, "-")

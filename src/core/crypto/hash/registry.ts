@@ -5,6 +5,7 @@ import { assertNonEmptyString, assertPositiveInteger } from "../registry-utils.j
 import { MajikHashHandler } from "./handler.js";
 import type { HashHandler } from "./handler.js";
 
+/** Stable public algorithm identifiers supported by the built-in hash registry. */
 export const HASH_ALGORITHM_ID = Object.freeze({
   SHA_256: "hash:sha-256",
   SHA_384: "hash:sha-384",
@@ -12,7 +13,9 @@ export const HASH_ALGORITHM_ID = Object.freeze({
   SHA3_256: "hash:sha3-256",
   SHA3_512: "hash:sha3-512",
 } as const);
+/** Union of hash algorithm IDs included in this package build. */
 export type HashAlgorithmId = (typeof HASH_ALGORITHM_ID)[keyof typeof HASH_ALGORITHM_ID];
+/** Public, non-secret metadata describing one registered hash algorithm. */
 export interface HashAlgorithmInfo {
   readonly id: HashAlgorithmId;
   readonly name: string;
@@ -20,7 +23,9 @@ export interface HashAlgorithmInfo {
 }
 type RegisteredHashHandler = HashHandler<HashAlgorithmId>;
 
+/** Immutable registry that rejects malformed or non-hash handler identifiers. */
 export class HashHandlerRegistry extends ImmutableHandlerRegistry<RegisteredHashHandler> {
+  /** Validate and freeze the supplied handler set. */
   constructor(handlers: readonly RegisteredHashHandler[]) {
     for (const handler of handlers) {
       if (!handler || typeof handler !== "object") throw new TypeError("Hash registry entries must be handler objects");
@@ -36,6 +41,7 @@ export class HashHandlerRegistry extends ImmutableHandlerRegistry<RegisteredHash
   }
 }
 
+/** Built-in immutable SHA-2 and SHA-3 handler registry. */
 export const HASH_HANDLER_REGISTRY = new HashHandlerRegistry([
   new MajikHashHandler<HashAlgorithmId>({
     id: HASH_ALGORITHM_ID.SHA_256, name: "SHA-256", digestLengthBytes: 32,
@@ -59,6 +65,7 @@ export const HASH_HANDLER_REGISTRY = new HashHandlerRegistry([
   }),
 ]);
 
+/** Resolve one explicitly named registered hash algorithm or throw. */
 export function resolveHashAlgorithm(alg: unknown): RegisteredHashHandler {
   if (typeof alg !== "string") throw new TypeError("Hash algorithm ID must be a string");
   const handler = HASH_HANDLER_REGISTRY.get(alg as HashAlgorithmId);

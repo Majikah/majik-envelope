@@ -38,22 +38,30 @@ const MAX_PAYLOAD_BYTES = 12_288; // decoded binary
  * MessageEnvelope
  * ------------------------------- */
 
+/**
+ * @deprecated Low-level legacy binary inspection wrapper. Use parseMJKMSG(),
+ * parseMJKMSGString(), and the returned version-specific envelope adapter.
+ */
 export class MessageEnvelope {
-  /** Raw decoded encrypted payload */
+  /** Raw decoded legacy envelope bytes. This wrapper does not authenticate them. */
   readonly encryptedBlob: ArrayBuffer;
 
+  /** Historical scanner prefix without the trailing colon. */
   static readonly PREFIX = ENVELOPE_PREFIX;
+  /** Fixed byte length of the SHA-256 identity fingerprint in legacy V3 headers. */
   static readonly DEFAULT_FINGERPRINT_LENGTH = 32;
 
+  /** Wrap an existing legacy binary blob without parsing or authenticating it. */
   constructor(blob: ArrayBuffer) {
     this.encryptedBlob = blob;
   }
 
+  /** Return the original binary buffer wrapped by this deprecated adapter. */
   get raw(): ArrayBuffer {
     return this.encryptedBlob;
   }
 
-  /** Quick validation without throwing */
+  /** Parse a legacy scanner candidate without throwing to the caller. */
   static tryFromString(raw: unknown): {
     envelope?: MessageEnvelope;
     error?: MessageEnvelopeError;
@@ -65,6 +73,7 @@ export class MessageEnvelope {
     }
   }
 
+  /** Return whether a string has the historical scanner prefix and bounded shape. */
   static isEnvelopeCandidate(input: unknown): boolean {
     return (
       typeof input === "string" &&
@@ -74,8 +83,9 @@ export class MessageEnvelope {
   }
 
   /**
-   * Get the envelope version byte.
-   * Returns 1, 2, or 3 (v3 = post-quantum ML-KEM).
+   * Read the historical envelope version byte.
+   * @returns The first byte of the wrapped legacy binary representation.
+   * @throws {MessageEnvelopeError} If the wrapped buffer is empty.
    */
   getVersion(): number {
     const view = new Uint8Array(this.encryptedBlob);
@@ -92,6 +102,7 @@ export class MessageEnvelope {
    * Factory
    * ------------------------------- */
 
+  /** Decode a historical scanner string into a raw binary wrapper. */
   static fromMatchedString(raw: unknown): MessageEnvelope {
     if (typeof raw !== "string") {
       throw new MessageEnvelopeError(
@@ -153,6 +164,7 @@ export class MessageEnvelope {
    * Extract Fingerprint
    * ------------------------------- */
 
+  /** Extract the fixed-length Base64 fingerprint from a legacy V3 binary header. */
   extractFingerprint(
     fingerprintLength = MessageEnvelope.DEFAULT_FINGERPRINT_LENGTH,
   ): string {
@@ -178,12 +190,11 @@ export class MessageEnvelope {
    * ------------------------------- */
 
   /**
-   * Extract and parse the JSON payload from the binary blob.
-   * Works for v1, v2, and v3 envelopes — the JSON structure is parsed
-   * as-is without validation beyond basic well-formedness.
-   *
-   * Type discrimination (v1 vs v2 vs v3) is done by the caller using
-   * type guards from types.ts.
+   * Extract and parse the historical V3 JSON payload from the binary blob.
+   * This is a structural inspection helper, not an authentication operation.
+   * The returned payload must still be decrypted by the V3 compatibility reader.
+   * @returns Parsed legacy payload fields.
+   * @throws {MessageEnvelopeError} If the header or JSON payload is malformed.
    */
   extractEncryptedPayload(): EnvelopePayload {
     const view = new Uint8Array(this.encryptedBlob);
@@ -210,7 +221,7 @@ export class MessageEnvelope {
       );
     }
 
-    // Basic validation: ensure it looks like an envelope payload
+    // Basic structural validation only; V3 AEAD authentication happens during decrypt.
     if (!parsed.iv || !parsed.ciphertext) {
       throw new MessageEnvelopeError(
         "VALIDATION_ERROR",
@@ -218,9 +229,8 @@ export class MessageEnvelope {
       );
     }
 
-    // Note: We do NOT validate v3-specific fields here (mlKemCiphertext, etc.)
-    // because this class is format-agnostic. Type discrimination happens
-    // upstream in MajikEnvelope or the caller.
+    // V3-specific cryptographic validation remains the responsibility of the
+    // read-only MajikEnvelopeV3 compatibility adapter.
 
     return parsed;
   }
@@ -230,8 +240,9 @@ export class MessageEnvelope {
    * ------------------------------- */
 
   /**
-   * Returns the ephemeral encrypted key for a given fingerprint.
-   * Works for v2 (X25519) and v3 (ML-KEM) group messages.
+   * Return the historical V3 key wrapper associated with a recipient fingerprint.
+   * @param fingerprint - Base64 identity fingerprint to locate in the group payload.
+   * @returns The matching wrapper, or undefined for single-recipient or unmatched payloads.
    */
   getRecipientKey(fingerprint: string): GroupKey | undefined {
     const payload = this.extractEncryptedPayload();
@@ -243,23 +254,25 @@ export class MessageEnvelope {
     return undefined;
   }
 
+  /** Return the single-recipient V3 payload, or undefined for a group envelope. */
   getSingleRecipientPayload(): SinglePayload | undefined {
     const payload = this.extractEncryptedPayload();
     return "keys" in payload ? undefined : (payload as SinglePayload);
   }
 
-  /**
-   * Checks if this envelope contains a key for the given fingerprint.
-   */
+  /** Return whether the historical group payload contains a recipient key for fingerprint. */
+  
   hasRecipient(fingerprint: MajikKeyFingerprint): boolean {
     return !!this.getRecipientKey(fingerprint);
   }
 
+  /** Return whether the wrapped legacy payload is a multi-recipient group. */
   isGroup(): boolean {
     const payload = this.extractEncryptedPayload();
     return "keys" in payload;
   }
 
+  /** Return whether the wrapped legacy payload has one recipient. */
   isSingle(): boolean {
     return !this.isGroup();
   }

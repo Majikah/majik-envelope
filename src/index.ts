@@ -6,6 +6,7 @@
  */
 export { MajikEnvelope, MJKMSG_SCANNER_PREFIX } from "./majik-envelope.js";
 export { MajikEnvelopeV3 } from "./protocol/legacy/v3-reader.js";
+export type { MajikEnvelopeV3JSON } from "./protocol/legacy/v3-reader.js";
 export {
   parseMJKMSG,
   parseMJKMSGString,
