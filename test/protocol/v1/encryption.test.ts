@@ -118,7 +118,7 @@ describe("MJKMSG V1 encryption and distribution", () => {
         contentType: "text/plain",
         contentEncoding: "utf-8",
       });
-      expect(envelope.data.recipients[0]!.kemKeyId).toBe(kemKeyId);
+      expect(envelope.recipients[0]!.kemKeyId).toBe(kemKeyId);
       expect(envelope.suiteId).toContain(kemKeyId.split(":")[1]);
       expect(await decryptMJKMSGV1({
         envelope,
