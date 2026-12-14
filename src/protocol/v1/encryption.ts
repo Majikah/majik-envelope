@@ -944,5 +944,8 @@ export function parseMJKMSGV1Envelope(bytes: Uint8Array): MJKMSGV1Envelope {
   return decodeMJKMSGV1Envelope(bytes);
 }
 
-/** Expose the selected V1 suite KeyId to callers preparing normalized key inputs. */
-export const MJKMSG_V1_KEM_KEY_ID = KeyId.ML_KEM_768;
+/** Default Majik Key KEM identifier for new MJKMSG V1 envelopes. */
+export const MJKMSG_V1_DEFAULT_KEM_KEY_ID = KeyId.ML_KEM_768;
+
+/** @deprecated Use MJKMSG_V1_DEFAULT_KEM_KEY_ID. */
+export const MJKMSG_V1_KEM_KEY_ID = MJKMSG_V1_DEFAULT_KEM_KEY_ID;
