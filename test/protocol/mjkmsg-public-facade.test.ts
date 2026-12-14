@@ -126,6 +126,29 @@ describe("MJKMSG public facade and version dispatch", () => {
     expect(parsedScanner.envelope.toMJKMSG()).toEqual(binary);
   });
 
+  it("restores historical V3 JSON while ignoring cached plaintext", async () => {
+    const legacy = await LegacyV3Writer.encrypt({
+      plaintext: "historical V3 JSON content",
+      recipients: [{
+        fingerprint: accountA.fingerprint,
+        mlKemPublicKey: accountA.getPublicKey(KeyId.ML_KEM_768),
+      }],
+      compress: false,
+    });
+    const legacyJSON = legacy.toJSON();
+    const parsed = MajikEnvelopeV3.fromJSON({
+      ...legacyJSON,
+      plaintext: "untrusted cached plaintext must be ignored",
+    });
+
+    expect(parsed.version).toBe(3);
+    expect(parsed.inspect().legacy).toBe(true);
+    expect(await parsed.decrypt({
+      fingerprint: accountA.fingerprint,
+      mlKemSecretKey: accountA.getPrivateKey(KeyId.ML_KEM_768),
+    })).toBe("historical V3 JSON content");
+  });
+
   it("does not fall back from malformed V1 CBOR to the legacy V3 reader", () => {
     expect(() => parseMJKMSG(Uint8Array.of(0xaa, 0x00))).toThrow();
     expect(() => parseMJKMSG(Uint8Array.of(2, ...new Array(40).fill(0)))).toThrow(/Unsupported legacy MJKMSG version 2/);
