@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { KeyId } from "@majikah/majik-key";
 import { getTestKey } from "../helpers/crypto.js";
 import { runDecrypt, runEncrypt, runInspect, runValidate, runConvert } from "../../src/cli-core/operations.js";
 import { runCli } from "../../src/cli/index.js";
@@ -18,7 +19,7 @@ describe("mjkmsg CLI operations", () => {
 
   beforeAll(async () => {
     directory = await mkdtemp(join(tmpdir(), "mjkmsg-cli-"));
-    account = await getTestKey("mjkmsg-cli-integration");
+    account = await getTestKey("mjkmsg-cli-integration", [KeyId.ML_KEM_512, KeyId.ML_KEM_1024]);
     keyFile = join(directory, "recipient.json");
     plaintextFile = join(directory, "message.txt");
     encryptedFile = join(directory, "message.mjkmsg");
@@ -72,6 +73,44 @@ describe("mjkmsg CLI operations", () => {
     });
     expect(decrypted.version).toBe(1);
     expect(await readFile(decryptedFile, "utf8")).toBe("CLI MJKMSG integration message.");
+  });
+
+  it("encrypts and decrypts with a selected ML-KEM-1024 keypair", async () => {
+    const alternateEncrypted = join(directory, "message-ml-kem-1024.mjkmsg");
+    const alternateDecrypted = join(directory, "message-ml-kem-1024.decrypted");
+    const encrypted = await runEncrypt(plaintextFile, {
+      recipients: [keyFile],
+      kemKeyId: KeyId.ML_KEM_1024,
+      contentType: "text/plain",
+      utf8: true,
+      output: alternateEncrypted,
+    });
+    expect(encrypted.kemKeyId).toBe(KeyId.ML_KEM_1024);
+    expect(String(encrypted.suiteId)).toContain("ml-kem-1024-x25519");
+
+    const inspected = await runInspect(alternateEncrypted);
+    expect(inspected.inspection).toMatchObject({
+      recipients: [{ kemKeyId: KeyId.ML_KEM_1024 }],
+    });
+
+    vi.stubEnv("MAJIK_ENVELOPE_PASSPHRASE", "test_passphrase");
+    const decrypted = await runDecrypt(alternateEncrypted, {
+      key: keyFile,
+      output: alternateDecrypted,
+    });
+    expect(decrypted.version).toBe(1);
+    expect(await readFile(alternateDecrypted, "utf8")).toBe("CLI MJKMSG integration message.");
+  });
+
+  it("rejects unsupported CLI KEM identifiers", async () => {
+    await expect(runCli([
+      "encrypt",
+      plaintextFile,
+      "--recipient",
+      keyFile,
+      "--kem",
+      "pq:unknown-kem",
+    ])).rejects.toBeInstanceOf(UsageError);
   });
 
   it("does not overwrite output without explicit authorization", async () => {
