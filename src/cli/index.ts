@@ -41,7 +41,7 @@ const HELP = "Majik Envelope — MJKMSG V1\n\n" +
   "  --compress               Opt in to Zstandard compression (kept only when smaller).\n" +
   "  -o, --output <path>      Output .mjkmsg file or per-recipient output directory.\n" +
   "  --overwrite              Permit replacing existing output.\n\n" +
-  "  --max-bytes <count>      Apply a stricter plaintext input limit.\n" +
+  "  --max-bytes <count>      Apply a stricter plaintext input limit.\n\n" +
   "Decrypt options:\n" +
   "  --key <path>             Recipient Majik Key JSON or .mjkkey account.\n" +
   "  -o, --output <path>      Plaintext output path.\n" +
