@@ -1,8 +1,8 @@
 // majik-envelope.test.ts
 //
-// These tests exercise MajikEnvelope against real post-quantum cryptography
-// (@noble/post-quantum ML-KEM-768) and real AES-256-GCM. We avoid mocking the
-// core crypto layer so that real encapsulation/decapsulation cycles are verified,
+// These tests exercise MajikEnvelope against Majik Key's real ML-KEM-768
+// primitive and real AES-256-GCM. The compatibility layer delegates KEM
+// operations to Majik Key, preserving the existing V3 wire representation.
 // ensuring the underlying 32-byte shared secrets properly flow into the AES
 // symmetric ciphers.
 
