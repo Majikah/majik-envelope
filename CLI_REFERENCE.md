@@ -106,7 +106,7 @@ validate checks format, schema, and declared resource limits. Both operations ar
 
 ~~~bash
 mjkmsg convert ./message.mjkmsg --to scanner
-mjkmsg convert ./message.txt --to mjkmsg -o ./copy.mjkmsg
+mjkmsg convert ./message.mjkmsg --to mjkmsg -o ./copy.mjkmsg
 ~~~
 
 The input to convert must already be an encoded MJKMSG native or scanner representation. The operation does not encrypt plaintext files, decrypt envelopes, modify metadata, or re-encrypt. V1 conversion preserves the canonical bytes; V3 conversion preserves the original legacy bytes.
@@ -120,7 +120,27 @@ mjkmsg algorithms
 mjkmsg algorithms --json
 ~~~
 
-The result lists available KEM, AEAD, KDF, hash, compression handlers, approved suites, distribution modes, writable protocol versions, and readable protocol versions. A registered primitive is not automatically authorized for the V1 writer; the immutable suite registry is authoritative.
+The result lists available KEM, AEAD, KDF, hash, and compression handlers, followed by the approved suite IDs, the default suite, distribution modes, and readable/writable protocol versions.
+
+The fields have distinct meanings:
+
+| JSON field | Meaning |
+|---|---|
+| \`kem\`, \`encryption\`, \`kdf\`, \`hashes\`, \`compression\` | Primitive handlers compiled into this CLI build. |
+| \`suites\` | Complete cryptographic profiles approved for the V1 writer. |
+| \`defaultSuite\` | Suite selected by \`mjkmsg encrypt\` when writing V1. |
+| \`writableProtocolVersions\` | Protocol generations this build can create. |
+| \`readableProtocolVersions\` | Protocol generations this build can parse/read. |
+
+A registered primitive is not automatically authorized for the V1 writer. The immutable suite registry is authoritative. In the stock 1.0.0 build, the V1 suite is ML-KEM-768 + HKDF-SHA-256 + AES-256-GCM + SHA-256, with optional Zstandard compression.
+
+### Selecting another algorithm or KEM
+
+The 1.0.0 CLI does **not** provide \`--suite\`, \`--kem\`, \`--aead\`, \`--kdf\`, or \`--hash\` options. Its encryption path uses the compiled \`MJKMSG_V1_DEFAULT_SUITE\`, and the CLI key adapter specifically reads \`KeyId.ML_KEM_768\` from Majik Key account files. A different \`--recipient\` file does not change the KEM or AEAD.
+
+To use a different KEM or AEAD, a maintained build must include the corresponding handler in the package's primitive registries and define a new V1 suite. The application API can then select that suite with \`suiteId\` and \`suites\`; the stock CLI cannot. See [API Reference — Cryptographic primitives and registries](./API_REFERENCE.md#6-cryptographic-primitives-and-registries) for the complete extension workflow.
+
+The suite ID is part of each envelope. A reader must have the matching suite and primitive handlers available; an unknown suite must be rejected rather than guessed or silently substituted.
 
 ## 8. File limits and output behavior
 
