@@ -9,12 +9,16 @@ import type { KEMDecapsulateInput, KEMEncapsulateInput, KEMHandler } from "./han
 
 const definition = KEY_ALGORITHMS[KeyId.ML_KEM_768];
 export /** ML-KEM-768 encapsulation public-key size in bytes. */
+/** ML-KEM-768 encapsulation public-key size in bytes. */
 const ML_KEM_768_PUBLIC_KEY_BYTES = 1184;
 export /** ML-KEM-768 decapsulation secret-key size in bytes. */
+/** ML-KEM-768 decapsulation secret-key size in bytes. */
 const ML_KEM_768_SECRET_KEY_BYTES = 2400;
 export /** ML-KEM-768 encapsulation ciphertext size in bytes. */
+/** ML-KEM-768 encapsulation ciphertext size in bytes. */
 const ML_KEM_768_ENCAPSULATION_BYTES = 1088;
 export /** ML-KEM-768 shared-secret size in bytes. */
+/** ML-KEM-768 shared-secret size in bytes. */
 const ML_KEM_768_SHARED_SECRET_BYTES = 32;
 
 /** ML-KEM-768 adapter backed only by Majik Key's exported primitive. */
