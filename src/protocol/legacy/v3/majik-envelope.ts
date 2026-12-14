@@ -47,6 +47,7 @@ export interface MajikIdentity {
   mlKemSecretKey: Uint8Array; // 2400 bytes — ML-KEM-768 secret key
 }
 
+/** @internal Legacy V3 writer inputs retained for compatibility tests only. */
 export interface EncryptOptions {
   plaintext: string;
   recipients: MajikRecipient[]; // 1 = solo, 2+ = group
@@ -86,11 +87,13 @@ export interface EncryptOptions {
  *   → plaintext      = AES-GCM-decrypt(aesKey, iv, ciphertext)
  */
 /** @deprecated Legacy V3 writer retained only during migration to the MJKMSG V1 facade. */
+/** @internal Historical V3 reader/writer implementation; root API is read-only. */
 export class MajikEnvelope {
   private readonly _fingerprint: string;
   private readonly _payload: EnvelopePayload;
   private _plaintext?: string;
 
+  /** @internal Create the legacy V3 representation from validated historical fields. */
   private constructor(
     fingerprint: string,
     payload: EnvelopePayload,
@@ -135,6 +138,7 @@ export class MajikEnvelope {
    *
    * @throws MajikEnvelopeError on empty plaintext, missing recipients, bad key sizes
    */
+  /** @internal Historical V3 writer; never use for new application messages. */
   static async encrypt(options: EncryptOptions): Promise<MajikEnvelope> {
     const {
       plaintext,
@@ -248,6 +252,7 @@ export class MajikEnvelope {
    *
    * @throws MajikEnvelopeError on wrong key, missing key entry, or corrupted data
    */
+  /** Authenticate and decrypt one legacy V3 envelope for the matching recipient. */
   async decrypt(identity: MajikIdentity): Promise<string> {
     if (identity.mlKemSecretKey.length !== ML_KEM_SK_LEN) {
       throw new MajikEnvelopeError(
@@ -433,6 +438,7 @@ export class MajikEnvelope {
   }
 
   /** Parse from binary blob. */
+  /** Parse the legacy V3 binary header and its bounded JSON payload. */
   static fromBinary(blob: ArrayBuffer): MajikEnvelope {
     const view = new Uint8Array(blob);
 
@@ -469,6 +475,7 @@ export class MajikEnvelope {
   }
 
   /** Restore from stored JSON. */
+  /** Restore a historical V3 JSON cache payload, excluding its plaintext cache. */
   static fromJSON(json: MajikEnvelopeJSON): MajikEnvelope {
     if (json.version !== VERSION) {
       throw new MajikEnvelopeError(
