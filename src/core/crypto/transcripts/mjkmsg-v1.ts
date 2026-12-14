@@ -131,6 +131,7 @@ export function encodeMJKMSGV1RecipientWrapKeyInfo(
 ): Uint8Array {
   const envelope = getEnvelope(input, options);
   const recipient = findRecipient(envelope, recipientIdentityFingerprint);
+  const suite = (options.suites ?? MJKMSG_V1_CRYPTO_SUITE_REGISTRY).require(envelope.suiteId);
   return encodeTranscript(map([
     [0, MJKMSG_V1_TRANSCRIPT_DOMAIN.RECIPIENT_WRAP_KEY],
     [1, 1],
@@ -140,6 +141,9 @@ export function encodeMJKMSGV1RecipientWrapKeyInfo(
     [5, recipient.kemKeyId],
     [6, recipient.kemKeyFingerprint],
     [7, recipient.encapsulation],
+    [8, suite.keyAgreementKeyId],
+    [9, recipient.keyAgreementPublicKey],
+    [10, recipient.keyAgreementEphemeralPublicKey],
   ]));
 }
 
@@ -151,6 +155,7 @@ export function encodeMJKMSGV1RecipientWrapAAD(
 ): Uint8Array {
   const envelope = getEnvelope(input, options);
   const recipient = findRecipient(envelope, recipientIdentityFingerprint);
+  const suite = (options.suites ?? MJKMSG_V1_CRYPTO_SUITE_REGISTRY).require(envelope.suiteId);
   return encodeTranscript(map([
     [0, MJKMSG_V1_TRANSCRIPT_DOMAIN.RECIPIENT_WRAP_AAD],
     [1, envelope.magic],
@@ -166,6 +171,9 @@ export function encodeMJKMSGV1RecipientWrapAAD(
     [11, recipient.kemKeyId],
     [12, recipient.kemKeyFingerprint],
     [13, recipient.encapsulation],
+    [14, suite.keyAgreementKeyId],
+    [15, recipient.keyAgreementPublicKey],
+    [16, recipient.keyAgreementEphemeralPublicKey],
   ]));
 }
 
