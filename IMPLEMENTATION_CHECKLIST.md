@@ -33,18 +33,18 @@ This checklist is the execution tracker for [MASTERPLAN.md](./MASTERPLAN.md). Ch
 
 ## PR 3 — Hash, compression, and suites
 
-- [ ] Implement IncrementalHasher and HashHandler contracts.
-- [ ] Implement MajikHashHandler and HashHandlerRegistry.
-- [ ] Implement HashValidator.
-- [ ] Implement immutable MajikHash with defensive copies.
-- [ ] Register SHA-256, SHA-384, SHA-512, SHA3-256, and SHA3-512.
-- [ ] Implement canonical lowercase-hex JSON and native-byte-string CBOR forms.
-- [ ] Add one-shot and incremental known-answer tests.
-- [ ] Implement CompressionCodec and CompressionCodecRegistry.
-- [ ] Add the Zstandard adapter and decompression limits.
-- [ ] Ensure compression is optional and off by default.
-- [ ] Implement a version-scoped immutable crypto-suite registry.
-- [ ] Reject suites that reference unavailable or unapproved handlers.
+- [x] Implement IncrementalHasher and HashHandler contracts.
+- [x] Implement MajikHashHandler and HashHandlerRegistry.
+- [x] Implement HashValidator.
+- [x] Implement immutable MajikHash with defensive copies.
+- [x] Register SHA-256, SHA-384, SHA-512, SHA3-256, and SHA3-512.
+- [x] Implement canonical lowercase-hex JSON and native-byte-string CBOR forms.
+- [x] Add one-shot and incremental known-answer tests.
+- [x] Implement CompressionCodec and CompressionCodecRegistry.
+- [x] Add the Zstandard adapter and decompression limits.
+- [x] Ensure compression is optional and off by default.
+- [x] Implement a version-scoped immutable crypto-suite registry.
+- [x] Reject suites that reference unavailable or unapproved handlers.
 
 ## PR 4 — CBOR and V1 wire implementation
 
@@ -105,6 +105,6 @@ This checklist is the execution tracker for [MASTERPLAN.md](./MASTERPLAN.md). Ch
 - [x] Unit and integration suites pass on supported Node.js versions (Node 20 and 22).
 - [ ] Browser-compatible core imports do not depend on Node-only modules.
 - [ ] No plaintext or secret keys are serialized, logged, or included in error messages.
-- [ ] Resource limits and decompression-bomb protections are tested.
+- [x] Resource limits and decompression-bomb protections are tested (V1 Zstandard 64 MiB ceilings, authenticated output length, and expansion-ratio guard).
 - [ ] All protocol and algorithm selection failures are fail-closed.
 - [ ] Documentation matches the implemented API and wire behavior.
