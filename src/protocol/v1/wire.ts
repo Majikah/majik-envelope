@@ -1,7 +1,5 @@
-import { KeyId } from "@majikah/majik-key";
 import {
   DEFAULT_CBOR_MAX_DEPTH,
-  DEFAULT_CBOR_MAX_ITEMS,
   decodeDeterministicCbor,
   encodeDeterministicCbor,
 } from "../../core/cbor/index.js";
@@ -12,7 +10,7 @@ import type {
 } from "../../core/cbor/index.js";
 import { MajikEnvelopeError } from "../../core/error.js";
 import { ENCRYPTION_HANDLER_REGISTRY } from "../../core/crypto/encryption/registry.js";
-import { HASH_HANDLER_REGISTRY, resolveHashAlgorithm } from "../../core/crypto/hash/registry.js";
+import { resolveHashAlgorithm } from "../../core/crypto/hash/registry.js";
 import { KEM_HANDLER_REGISTRY } from "../../core/crypto/kem/registry.js";
 import { matchesByteLengthConstraint } from "../../core/crypto/registry-utils.js";
 import { MJKMSG_V1_CRYPTO_SUITE_REGISTRY } from "../../core/crypto/suites/default.js";
@@ -608,10 +606,21 @@ export function decodeMJKMSGV1Envelope(
 ): MJKMSGV1Envelope {
   if (!(bytes instanceof Uint8Array)) fail("MJKMSG V1 input must be a Uint8Array");
   const value = decodeDeterministicCbor(bytes, CBOR_LIMITS);
+
+  // Check the top-level size budget while decoded byte strings are still
+  // views into the caller's input. This avoids cloning a large ciphertext
+  // before validating the metadata ceiling.
+  const top = expectMap(value, ENVELOPE_KEYS, "MJKMSG V1 envelope");
+  const payload = expectMap(mapValue(top, 9), ENCRYPTED_PAYLOAD_KEYS, "encryptedPayload");
+  const rawCiphertext = mapValue(payload, 1);
+  if (!(rawCiphertext instanceof Uint8Array)) {
+    fail("encryptedPayload.ciphertext must be a CBOR byte string");
+  }
+  assertMetadataLimit(bytes.byteLength, rawCiphertext.byteLength);
+
   const envelope = normalizeEnvelope(decodeEnvelopeMap(value), {
     sortRecipients: false,
     suites: options.suites ?? MJKMSG_V1_CRYPTO_SUITE_REGISTRY,
   });
-  assertMetadataLimit(bytes.byteLength, envelope.encryptedPayload.ciphertext.byteLength);
   return envelope;
 }
