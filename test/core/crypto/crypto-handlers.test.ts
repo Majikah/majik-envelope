@@ -1,21 +1,21 @@
 import { KeyId } from "@majikah/majik-key";
 import { describe, expect, it } from "vitest";
-import { getTestKey } from "../../../helpers/crypto.js";
-import { secureFillMany } from "../../../../src/core/crypto/zeroize.js";
+import { getTestKey } from "../../helpers/crypto.js";
+import { secureFillMany } from "../../../src/core/crypto/zeroize.js";
 import {
   ML_KEM_768_HANDLER,
   ML_KEM_768_PUBLIC_KEY_BYTES,
   ML_KEM_768_SECRET_KEY_BYTES,
   KEM_HANDLER_REGISTRY,
   KEMHandlerRegistry,
-} from "../../../../src/core/crypto/kem/index.js";
-import type { KEMHandler } from "../../../../src/core/crypto/kem/handler.js";
+} from "../../../src/core/crypto/kem/index.js";
+import type { KEMHandler } from "../../../src/core/crypto/kem/handler.js";
 import {
   AES_256_GCM_HANDLER,
   AES_256_GCM_KEY_BYTES,
   AES_256_GCM_NONCE_BYTES,
-} from "../../../../src/core/crypto/encryption/index.js";
-import { HKDF_SHA256_HANDLER } from "../../../../src/core/crypto/kdf/index.js";
+} from "../../../src/core/crypto/encryption/index.js";
+import { HKDF_SHA256_HANDLER } from "../../../src/core/crypto/kdf/index.js";
 
 function fromHex(hex: string): Uint8Array {
   return new Uint8Array(hex.match(/.{2}/g)!.map((byte) => Number.parseInt(byte, 16)));
