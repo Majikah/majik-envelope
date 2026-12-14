@@ -6,7 +6,7 @@
 **Current New-Format Protocol:** MJKMSG V1  
 **Current Payload Schema:** 1  
 **Status:** Implementation-aligned; V1 is the current writer  
-**Primary Suite:** ML-KEM-768 + HKDF-SHA-256 + AES-256-GCM + SHA-256
+**Primary Suite:** ML-KEM-768 + X25519 + HKDF-SHA-256 + AES-256-GCM + SHA-256
 
 ---
 
@@ -37,14 +37,17 @@
 
 **MJKMSG (Majik Message Envelope)** is a versioned encrypted-message format for bounded plaintext messages and byte payloads. An MJKMSG envelope carries its protocol and schema versions, public identity metadata, recipient key-establishment material, authenticated recipient key wrappers, content metadata, and encrypted content.
 
-The current new-format protocol, **MJKMSG V1**, uses:
+The current new-format protocol, **MJKMSG V1**, uses one of three registered hybrid key-establishment profiles:
 
-- ML-KEM-768 for post-quantum key establishment;
-- HKDF-SHA-256 to derive a per-recipient CEK-wrapping key;
+- ML-KEM-512, ML-KEM-768, or ML-KEM-1024 for post-quantum encapsulation;
+- X25519 for a fresh ephemeral-to-static key-agreement contribution for each recipient;
+- HKDF-SHA-256 over the ordered concatenation of both 32-byte shared secrets to derive the recipient CEK-wrapping key;
 - AES-256-GCM for authenticated encryption of recipient CEKs and message content;
 - SHA-256 for KEM public-key fingerprints;
 - restricted deterministic CBOR for the canonical wire representation;
 - optional Zstandard compression, disabled by default.
+
+The default profile is ML-KEM-768 + X25519 + HKDF-SHA-256 + AES-256-GCM + SHA-256. The KEM can be selected from the three built-in ML-KEM profiles. X25519 and AES-256-GCM are fixed in this release.
 
 The same canonical MJKMSG V1 bytes are represented in two transports:
 
@@ -96,7 +99,9 @@ V2 is reserved for a future protocol generation. It is not an alternate encoding
 | Native representation | The deterministic-CBOR bytes stored in a \`.mjkmsg\` file. |
 | Scanner representation | The fixed text prefix followed by Base64 of the native bytes. |
 | Recipient | An identity authorized to recover the content-encryption key. |
-| KEM | Key-encapsulation mechanism; V1 uses ML-KEM-768. |
+| KEM | Key-encapsulation mechanism; V1 supports ML-KEM-512, ML-KEM-768, or ML-KEM-1024, selected by the suite. |
+| Key agreement | V1 uses X25519 with a fresh ephemeral sender key and the recipient's static X25519 public key. |
+| Hybrid shared secret | The 32-byte ML-KEM shared secret concatenated with the 32-byte X25519 shared secret, in that order, as HKDF input key material. |
 | KEM shared secret | Secret output from ML-KEM encapsulation or decapsulation; used only as HKDF input keying material. |
 | CEK | Content-encryption key used to encrypt the message payload. |
 | Wrapping key | A per-recipient symmetric key derived with HKDF and used to encrypt the CEK. |
@@ -116,6 +121,7 @@ The public envelope may reveal:
 - sender metadata, when provided;
 - recipient identity fingerprints and public identity strings;
 - KEM key identifiers, public-key fingerprints, and encapsulation bytes;
+- recipient static X25519 public keys and per-envelope ephemeral X25519 public keys;
 - content type, content encoding, and compression metadata;
 - ciphertext lengths and the selected distribution mode.
 
@@ -217,67 +223,84 @@ This specification defines the \`.mjkmsg\` extension and scanner prefix. A regis
 
 ## 5. MJKMSG V1 Cryptographic Model
 
-### 5.1 Initial Suite
+### 5.1 Approved Suite Profiles
 
-The default V1 suite identifier is:
+The stock V1 writer supports three immutable suite profiles:
 
-~~~text
-suite:mjkmsg-v1-ml-kem-768-hkdf-sha256-aes-256-gcm-sha-256-v1
-~~~
+| Profile | Suite identifier |
+|---|---|
+| ML-KEM-512 + X25519 (optional account key) | `suite:mjkmsg-v1-ml-kem-512-x25519-hkdf-sha256-aes-256-gcm-sha-256-v1` |
+| ML-KEM-768 + X25519 (default) | `suite:mjkmsg-v1-ml-kem-768-x25519-hkdf-sha256-aes-256-gcm-sha-256-v1` |
+| ML-KEM-1024 + X25519 (optional account key) | `suite:mjkmsg-v1-ml-kem-1024-x25519-hkdf-sha256-aes-256-gcm-sha-256-v1` |
+
+Every built-in profile fixes the following components:
 
 | Role | Identifier / primitive |
 |---|---|
-| KEM | \`pq:ml-kem-768\` (Majik Key KeyId) |
-| KDF | \`kdf:hkdf-sha256\` |
-| AEAD | \`aead:aes-256-gcm\` |
-| Hash | \`hash:sha-256\` |
-| Optional compression | \`compression:zstd\` |
+| KEM | The profile's ML-KEM KeyId |
+| Key agreement | `classic:x25519` |
+| KDF | `kdf:hkdf-sha256` |
+| AEAD | `aead:aes-256-gcm` |
+| Hash | `hash:sha-256` |
+| Optional compression | `compression:zstd` |
 
-The suite registry is authoritative for the algorithms and parameters. A reader or writer MUST reject an unknown or unapproved suite identifier. Primitive availability alone does not authorize an algorithm or suite for V1.
+ML-KEM-768 is selected when the caller does not specify a KEM. ML-KEM-512 and ML-KEM-1024 MAY be selected when every recipient account contains the corresponding keypair. X25519 is required by all built-in profiles and is part of Majik Key's core key set. AES-256-GCM is fixed for this release; V1 does not negotiate or select another AEAD.
 
-The V1 implementation MUST NOT negotiate a different algorithm after an operation fails. There is no implicit classical KEM fallback, AEAD fallback, KDF fallback, or alternative suite retry.
+The suite registry is authoritative for algorithms and parameters. A reader or writer MUST reject an unknown or unapproved suite identifier. Primitive availability alone does not authorize a suite for V1.
+
+The V1 implementation MUST NOT negotiate a different algorithm after an operation fails. There is no implicit KEM fallback, key-agreement fallback, AEAD fallback, KDF fallback, or alternative suite retry.
 
 ### 5.2 Key Material
 
-The initial suite uses:
+The supported ML-KEM parameter sets have these sizes:
+
+| Value | ML-KEM-512 | ML-KEM-768 | ML-KEM-1024 |
+|---|---:|---:|---:|
+| Public key | 800 bytes | 1,184 bytes | 1,568 bytes |
+| Secret key | 1,632 bytes | 2,400 bytes | 3,168 bytes |
+| Encapsulation | 768 bytes | 1,088 bytes | 1,568 bytes |
+| Shared secret | 32 bytes | 32 bytes | 32 bytes |
+
+The X25519 static and ephemeral public keys are each exactly 32 bytes. The X25519 shared secret is exactly 32 bytes.
+
+The remaining initial-profile values are:
 
 | Value | Size |
 |---|---:|
-| ML-KEM-768 public key | 1,184 bytes |
-| ML-KEM-768 secret key | 2,400 bytes |
-| ML-KEM-768 encapsulation | 1,088 bytes |
-| ML-KEM shared secret | 32 bytes |
+| Hybrid HKDF input key material | 64 bytes (32-byte KEM secret followed by 32-byte X25519 secret) |
 | CEK | 32 bytes |
 | HKDF-SHA-256 digest | 32 bytes |
 | AES-256-GCM nonce | 12 bytes |
 | AES-256-GCM tag | 16 bytes |
 | Wrapped CEK ciphertext | 48 bytes |
 
-The raw KEM shared secret MUST be used only as HKDF input keying material. It MUST NOT be used directly as an AES-GCM key.
+Neither shared-secret contribution MUST be used directly as an AEAD key. The key schedule MUST include both contributions in the specified order. The implementation MUST NOT silently proceed with only one contribution if the other fails.
 
 ### 5.3 Majik Key and Identity Inputs
 
-The cryptographic core accepts normalized identity values and raw KEM key bytes. It does not require or retain Majik Contact objects.
+The cryptographic core accepts normalized identity values and raw key bytes. It does not require or retain Majik Contact objects.
 
 A normalized public recipient input contains exactly:
 
-- \`identityFingerprint\`: non-empty caller-supplied identity fingerprint string;
-- \`identityPublicKey\`: non-empty caller-supplied public identity/address string;
-- \`kemPublicKey\`: raw ML-KEM-768 public-key bytes.
+- `identityFingerprint`: non-empty caller-supplied identity fingerprint string;
+- `identityPublicKey`: non-empty caller-supplied public identity/address string;
+- `kemPublicKey`: raw public key bytes for the selected suite KEM;
+- `keyAgreementPublicKey`: the recipient's raw 32-byte X25519 public key.
 
-A normalized decryption input contains the same identity fields plus:
+A normalized decryption input contains the same identity and public-key fields plus:
 
-- \`kemSecretKey\`: raw ML-KEM-768 secret-key bytes.
+- `kemSecretKey`: matching private key bytes for the selected KEM;
+- `keyAgreementSecretKey`: matching raw 32-byte X25519 private key.
 
-The higher-level Majik identity integration MUST obtain these values from a validated Majik Key account and verify account-to-key ownership before calling the core. The core checks string shape, KEM key sizes, and the KEM public-key fingerprint. It does not independently establish that arbitrary caller-supplied identity strings belong to the supplied KEM keypair.
+All recipient key material MUST come from the same validated Majik Key account. ML-KEM-512 and ML-KEM-1024 are optional Majik Key account keys and MUST be provisioned before an application selects those profiles. The higher-level integration MUST establish that the identity fields, KEM keys, and X25519 keys belong to the same account. The cryptographic core validates field shape, algorithm sizes, KEM public-key fingerprints, and transcript bindings; it does not prove real-world identity ownership for arbitrary caller-supplied fields.
 
 ### 5.4 CEK Lifecycle
 
-Each envelope MUST use a fresh random 32-byte CEK. The CEK MUST be independent from every KEM shared secret and every previously generated envelope key.
+Each envelope MUST use a fresh random 32-byte CEK. The CEK MUST be independent from both key-establishment shared secrets and every previously generated envelope key.
 
 A shared-mode envelope uses one CEK for its one content ciphertext. A per-recipient output uses its own independent CEK.
 
-CEKs, KEM shared secrets, and derived wrapping keys SHOULD be cleared on every success and failure path as soon as they are no longer needed. Zeroization in managed runtimes is best effort; it does not prove that no copies exist elsewhere in memory.
+CEKs, KEM shared secrets, X25519 shared secrets, concatenated hybrid input key material, ephemeral X25519 private keys, and derived wrapping keys SHOULD be cleared on every success and failure path as soon as they are no longer needed. Zeroization in managed runtimes is best effort; it does not prove that no copies exist elsewhere.
 
 ---
 
@@ -289,7 +312,7 @@ The V1 envelope is one deterministic-CBOR map with exactly ten entries. Its unsi
 
 | Key | Name | CBOR type | Required value |
 |---:|---|---|---|
-| 0 | magic | text | Exactly \`MJKMSG\` |
+| 0 | magic | text | Exactly `MJKMSG` |
 | 1 | protocolVersion | unsigned integer | Exactly 1 |
 | 2 | schemaVersion | unsigned integer | Exactly 1 |
 | 3 | envelopeId | byte string | Exactly 16 bytes |
@@ -317,7 +340,7 @@ The sender is not implicitly included in the recipient list. An application that
 
 ### 6.3 Recipient Map
 
-Each recipient map contains exactly six unsigned integer keys:
+Each recipient map contains exactly eight unsigned integer keys:
 
 | Key | Name | CBOR type |
 |---:|---|---|
@@ -327,12 +350,20 @@ Each recipient map contains exactly six unsigned integer keys:
 | 3 | kemKeyFingerprint | Byte string; exactly the suite hash output length |
 | 4 | encapsulation | Byte string; selected KEM handler's required length |
 | 5 | wrapping | Recipient CEK wrapper map |
+| 6 | keyAgreementPublicKey | Exactly 32 raw X25519 public-key bytes for the recipient |
+| 7 | keyAgreementEphemeralPublicKey | Exactly 32 raw ephemeral X25519 public-key bytes for this recipient and envelope |
 
-The account identity fingerprint and KEM public-key fingerprint are different values and MUST NOT be conflated.
+The account identity fingerprint and KEM public-key fingerprint are different values and MUST NOT be conflated. The recipient's static X25519 public key is also a distinct field; implementations MUST NOT assume that an application-level identity string is an X25519 public key.
 
-For the initial suite, the recipient KEM KeyId is \`pq:ml-kem-768\`, the encapsulation is 1,088 bytes, and the KEM public-key fingerprint is 32 bytes.
+The recipient KEM KeyId MUST equal the KEM KeyId in the selected suite. The encapsulation length is determined by that KEM:
 
-Recipient entries MUST be sorted lexicographically by the UTF-8 byte sequence of \`identityFingerprint\`. Duplicate identity fingerprints MUST be rejected. A writer sorts before encoding. A reader rejects a recipient array that is not already sorted; it MUST NOT silently sort incoming wire data.
+- ML-KEM-512: 768 bytes;
+- ML-KEM-768: 1,088 bytes;
+- ML-KEM-1024: 1,568 bytes.
+
+The KEM public-key fingerprint is 32 bytes for all three built-in profiles because each selects SHA-256. Both X25519 public-key fields are exactly 32 bytes.
+
+Recipient entries MUST be sorted lexicographically by the UTF-8 byte sequence of `identityFingerprint`. Duplicate identity fingerprints MUST be rejected. A writer sorts before encoding. A reader rejects a recipient array that is not already sorted; it MUST NOT silently sort incoming wire data.
 
 ### 6.4 Recipient CEK Wrapper Map
 
@@ -374,7 +405,7 @@ The encrypted payload map contains exactly two unsigned integer keys:
 | 0 | nonce | Byte string; exactly the suite AEAD nonce size |
 | 1 | ciphertext | Byte string; encrypted content followed by the complete AEAD tag |
 
-For the initial suite, the content nonce is 12 bytes and the tag is 16 bytes. The ciphertext body, excluding the tag, MUST NOT exceed 64 MiB.
+For AES-256-GCM, the content nonce is 12 bytes and the tag is 16 bytes. The ciphertext body, excluding the tag, MUST NOT exceed 64 MiB.
 
 ---
 
@@ -384,16 +415,19 @@ For the initial suite, the content nonce is 12 bytes and the tag is 16 bytes. Th
 
 Shared mode uses distribution value 0 and contains between 1 and 128 recipient entries.
 
-1. Generate one fresh CEK and one content nonce.
-2. Encapsulate independently to each recipient's ML-KEM public key.
-3. Derive a separate wrapping key for each recipient.
-4. Encrypt the same CEK independently for each recipient using that recipient's wrapper nonce and wrapper AAD.
-5. Construct content AAD using the complete ordered recipient list, including every authenticated wrapper.
-6. Encrypt the content exactly once using the CEK and content nonce.
+For each recipient, the writer MUST:
 
-The same content ciphertext is decryptable by every listed recipient that holds the matching private key. Each recipient receives a distinct KEM encapsulation and CEK wrapper.
+1. Perform encapsulation using that recipient's public key for the suite-selected ML-KEM algorithm.
+2. Generate a fresh ephemeral X25519 keypair.
+3. Compute the X25519 shared secret from the ephemeral private key and the recipient's static X25519 public key.
+4. Derive an independent wrapping key from both shared-secret contributions.
+5. Encrypt the same CEK independently for that recipient using its wrapper nonce and wrapper AAD.
 
-Shared mode exposes the recipient list to anyone who can read the envelope.
+After all wrappers are complete, the writer constructs content AAD using the complete ordered recipient list and encrypts the content exactly once using the CEK and content nonce.
+
+The same content ciphertext is decryptable by every listed recipient that holds both matching private keys. Each recipient receives a distinct ML-KEM encapsulation, ephemeral X25519 public key, and CEK wrapper.
+
+Shared mode exposes the recipient list and both recipient public-key contributions to anyone who can read the envelope.
 
 ### 7.2 Per-Recipient Mode
 
@@ -403,19 +437,20 @@ For each recipient, the writer MUST create an independent envelope with:
 
 - a fresh envelope ID;
 - a fresh CEK;
-- a fresh KEM encapsulation and KEM shared secret;
+- a fresh ML-KEM encapsulation and KEM shared secret;
+- a fresh ephemeral X25519 keypair and X25519 shared secret;
 - a fresh derived wrapping key;
 - a fresh recipient-wrapper nonce;
 - a fresh content nonce;
 - a fresh CEK wrapper and content ciphertext.
 
-The writer MUST NOT reuse a CEK or either AEAD nonce across outputs. One output MUST NOT disclose the other outputs' recipients.
+The writer MUST NOT reuse a CEK, ephemeral X25519 private key, or either AEAD nonce across outputs. One output MUST NOT disclose the other outputs' recipients.
 
 The SDK returns a collection of completed envelopes. If generating one member of the collection fails, the operation MUST fail rather than returning an incomplete result as a successful distribution.
 
 ### 7.3 Duplicate Recipients and Sender Inclusion
 
-The writer MUST reject duplicate recipient identity fingerprints. It MUST NOT silently merge entries with conflicting public identity or KEM key material.
+The writer MUST reject duplicate recipient identity fingerprints. It MUST NOT silently merge entries with conflicting public identity or key material.
 
 Sender metadata is optional and is not automatically treated as a recipient. Applications that need sender-side decryption must include a sender recipient entry explicitly.
 
@@ -425,22 +460,29 @@ Sender metadata is optional and is not automatically treated as a recipient. App
 
 For each recipient:
 
-1. Validate the recipient's ML-KEM-768 public key using the Majik Key KEM handler.
-2. Compute the KEM public-key fingerprint described in §8.1.
-3. Perform ML-KEM encapsulation to produce the 1,088-byte encapsulation and 32-byte KEM shared secret.
-4. Construct the recipient wrapping-key HKDF info map described in §8.2.
-5. Derive a 32-byte wrapping key using HKDF-SHA-256:
-   - input key material: the KEM shared secret;
-   - salt: the 16-byte envelope ID;
-   - info: the exact deterministic-CBOR bytes from §8.2;
-   - output length: 32 bytes.
-6. Construct recipient-wrapper AAD as described in §9.2.
-7. Generate an independent 12-byte wrapper nonce.
-8. Encrypt the 32-byte CEK with AES-256-GCM using the wrapping key, wrapper nonce, and wrapper AAD.
-9. Store the encapsulation and authenticated wrapper in the recipient entry.
-10. Clear the KEM shared secret and derived wrapping key on a best-effort basis.
+1. Resolve the suite's ML-KEM handler and validate the recipient's ML-KEM public key.
+2. Validate the recipient's static X25519 public key as exactly 32 bytes.
+3. Compute the KEM public-key fingerprint described in `8.1.
+4. Perform ML-KEM encapsulation to produce the selected profile's encapsulation and 32-byte KEM shared secret.
+5. Generate a fresh ephemeral X25519 keypair and compute the X25519 shared secret using the ephemeral private key and recipient static public key.
+6. Construct the recipient wrapping-key HKDF info map described in `8.2. The map binds the suite ID, both algorithm identifiers, the KEM fingerprint, the KEM encapsulation, the recipient static X25519 public key, and the ephemeral X25519 public key.
+7. Construct the hybrid input key material as the exact 64-byte concatenation:
 
-KEM shared secrets MUST NOT be used directly as AEAD keys. Delimiter-only string concatenation MUST NOT be used in place of the deterministic-CBOR transcript.
+   `KEM shared secret (32 bytes) || X25519 shared secret (32 bytes)`
+
+   KEM bytes MUST come first and X25519 bytes MUST come second. Both contributions MUST be present; implementations MUST NOT truncate, XOR, reorder, or omit either contribution.
+8. Derive a 32-byte wrapping key using HKDF-SHA-256:
+   - input key material: the 64-byte hybrid value defined in step 7;
+   - salt: the 16-byte envelope ID;
+   - info: the exact deterministic-CBOR bytes from `8.2;
+   - output length: 32 bytes.
+9. Construct recipient-wrapper AAD as described in `9.2.
+10. Generate an independent 12-byte wrapper nonce.
+11. Encrypt the 32-byte CEK with AES-256-GCM using the wrapping key, wrapper nonce, and wrapper AAD.
+12. Store the KEM encapsulation, recipient X25519 public key, ephemeral X25519 public key, and authenticated wrapper in the recipient entry.
+13. Clear the KEM shared secret, X25519 shared secret, hybrid input buffer, ephemeral X25519 private key, and derived wrapping key on a best-effort basis.
+
+KEM and X25519 shared secrets MUST NOT be used directly as AEAD keys. Delimiter-only string concatenation MUST NOT be used in place of the defined fixed-length hybrid input and deterministic-CBOR context transcript.
 
 ### 8.1 KEM Public-Key Fingerprint
 
@@ -448,11 +490,11 @@ The KEM public-key fingerprint is the suite hash over the deterministic-CBOR enc
 
 | Key | Value |
 |---:|---|
-| 0 | \`MajikEnvelope/MJKMSG/V1/kem-public-key-fingerprint\` |
+| 0 | `MajikEnvelope/MJKMSG/V1/kem-public-key-fingerprint` |
 | 1 | KEM KeyId text |
 | 2 | Raw KEM public-key byte string |
 
-The public key MUST be validated against the selected KEM handler before encoding. The digest length is exactly the selected hash handler's output length. For the initial suite it is 32 bytes.
+The public key MUST be validated against the selected KEM handler before encoding. The digest length is exactly the selected hash handler's output length. For all built-in profiles it is 32 bytes.
 
 The KEM key fingerprint identifies the actual KEM public key. It is separate from the account identity fingerprint and MUST be compared with the local key before decapsulation.
 
@@ -462,7 +504,7 @@ The HKDF info value is the deterministic-CBOR encoding of this map:
 
 | Key | Value |
 |---:|---|
-| 0 | \`MajikEnvelope/MJKMSG/V1/recipient-wrap-key\` |
+| 0 | `MajikEnvelope/MJKMSG/V1/recipient-wrap-key` |
 | 1 | Protocol version, exactly 1 |
 | 2 | Suite identifier |
 | 3 | Envelope ID |
@@ -470,8 +512,11 @@ The HKDF info value is the deterministic-CBOR encoding of this map:
 | 5 | KEM KeyId |
 | 6 | KEM public-key fingerprint |
 | 7 | KEM encapsulation bytes |
+| 8 | Key-agreement KeyId, exactly `classic:x25519` |
+| 9 | Recipient static X25519 public key |
+| 10 | Per-envelope ephemeral X25519 public key |
 
-The exact encoded bytes are passed as HKDF \`info\`. The envelope ID is also the HKDF salt.
+The exact encoded bytes are passed as HKDF `info`. The envelope ID is also the HKDF salt.
 
 ---
 
@@ -481,7 +526,7 @@ All transcript maps use the same restricted deterministic-CBOR codec as the enve
 
 ### 9.1 KEM Fingerprint Transcript
 
-The fingerprint transcript is described in §8.1. It includes the domain string, KEM KeyId, and actual raw public-key bytes. A fingerprint computed for one KEM KeyId MUST NOT be reused for another.
+The fingerprint transcript is described in `8.1. It includes the domain string, KEM KeyId, and actual raw public-key bytes. A fingerprint computed for one KEM KeyId MUST NOT be reused for another.
 
 ### 9.2 Recipient-Wrapper AAD Map
 
@@ -489,7 +534,7 @@ Recipient-wrapper AAD is the deterministic-CBOR encoding of:
 
 | Key | Value |
 |---:|---|
-| 0 | \`MajikEnvelope/MJKMSG/V1/recipient-wrap-aad\` |
+| 0 | `MajikEnvelope/MJKMSG/V1/recipient-wrap-aad` |
 | 1 | Magic value |
 | 2 | Protocol version |
 | 3 | Schema version |
@@ -503,8 +548,11 @@ Recipient-wrapper AAD is the deterministic-CBOR encoding of:
 | 11 | KEM KeyId |
 | 12 | KEM public-key fingerprint |
 | 13 | KEM encapsulation bytes |
+| 14 | Key-agreement KeyId, exactly `classic:x25519` |
+| 15 | Recipient static X25519 public key |
+| 16 | Per-envelope ephemeral X25519 public key |
 
-The wrapper map is excluded from its own AAD to avoid circular construction. This binds a wrapped CEK to its recipient, KEM key, encapsulation, envelope, sender claim, content descriptor, suite, and distribution mode.
+The wrapper map is excluded from its own AAD to avoid circular construction. This binds the wrapped CEK to both key-establishment contributions, the recipient, envelope, sender claim, content descriptor, suite, and distribution mode.
 
 ### 9.3 Content AAD Map
 
@@ -512,7 +560,7 @@ Content AAD is the deterministic-CBOR encoding of:
 
 | Key | Value |
 |---:|---|
-| 0 | \`MajikEnvelope/MJKMSG/V1/content-aad\` |
+| 0 | `MajikEnvelope/MJKMSG/V1/content-aad` |
 | 1 | Magic value |
 | 2 | Protocol version |
 | 3 | Schema version |
@@ -520,7 +568,7 @@ Content AAD is the deterministic-CBOR encoding of:
 | 5 | Distribution mode (0 shared, 1 per-recipient) |
 | 6 | Suite identifier |
 | 7 | Sender map or null |
-| 8 | Complete ordered recipient array, including every wrapper map |
+| 8 | Complete ordered recipient array, including every wrapper and both key-establishment public keys |
 | 9 | Complete content descriptor |
 
 The encrypted-payload map is excluded because it contains the output being authenticated.
