@@ -221,7 +221,7 @@ export class MessageEnvelope {
       );
     }
 
-    // Basic validation: ensure it looks like an envelope payload
+    // Basic structural validation only; V3 AEAD authentication happens during decrypt.
     if (!parsed.iv || !parsed.ciphertext) {
       throw new MessageEnvelopeError(
         "VALIDATION_ERROR",
@@ -229,9 +229,8 @@ export class MessageEnvelope {
       );
     }
 
-    // Note: We do NOT validate v3-specific fields here (mlKemCiphertext, etc.)
-    // because this class is format-agnostic. Type discrimination happens
-    // upstream in MajikEnvelope or the caller.
+    // V3-specific cryptographic validation remains the responsibility of the
+    // read-only MajikEnvelopeV3 compatibility adapter.
 
     return parsed;
   }
