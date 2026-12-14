@@ -21,6 +21,7 @@ export const MJKMSG_V1_DEFAULT_SUITE: CryptoSuiteV1 = Object.freeze({
   compressionAlgorithms: Object.freeze([ZSTD_COMPRESSION_ID]),
 });
 
+/** Immutable registry of cryptographic suites authorized for MJKMSG V1. */
 export const MJKMSG_V1_CRYPTO_SUITE_REGISTRY = new CryptoSuiteRegistry(
   [MJKMSG_V1_DEFAULT_SUITE],
   {
