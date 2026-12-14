@@ -14,6 +14,7 @@ MJKMSG V1 supports bounded byte payloads, UTF-8 text, shared multi-recipient dis
 - [MJKMSG Specification](./MJKMSG_SPEC.md) — consolidated protocol and file-format specification.
 - [MJKMSG V1 Wire Specification](./docs/MJKMSG_V1_WIRE_SPEC.md) — exact deterministic-CBOR maps, transcripts, and limits.
 - [Compatibility and Migration](./docs/COMPATIBILITY.md) — V1/V3 parsing and API migration policy.
+- [0.3.x to 0.4.0 Migration](./docs/MIGRATION_0.3_TO_0.4.md) — breaking API changes and consumer migration examples.
 - [Security Review](./docs/SECURITY_REVIEW.md) — threat model, limitations, and review requirements.
 - [CLI Design](./docs/CLI_DESIGN.md) — command behavior and filesystem/passphrase safety.
 - [Cryptographic Handler Contracts](./docs/CRYPTO_HANDLER_CONTRACTS.md) — KEM, AEAD, KDF, hash, compression, and suite registries.
