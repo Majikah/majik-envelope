@@ -527,16 +527,46 @@ async function createEnvelope(
       const result = await kem.encapsulate({ publicKey: recipient.kemPublicKey });
       if (
         !(result.encapsulation instanceof Uint8Array) ||
-        !(result.sharedSecret instanceof Uint8Array)
+        !(result.sharedSecret instanceof Uint8Array) ||
+        !matchesByteLengthConstraint(result.encapsulation.byteLength, kem.sizes.encapsulation) ||
+        !matchesByteLengthConstraint(result.sharedSecret.byteLength, kem.sizes.sharedSecret)
       ) {
         secureFillMany(result.sharedSecret);
-        fail("KEM handler returned an invalid encapsulation result");
+        fail("KEM handler returned invalid encapsulation output");
       }
-      encapsulated.push({
-        ...recipient,
-        encapsulation: Uint8Array.from(result.encapsulation),
-        sharedSecret: result.sharedSecret,
-      });
+
+      let ephemeralPair: ReturnType<typeof generateEd25519Keypair> | undefined;
+      let keyAgreementSharedSecret: Uint8Array | undefined;
+      let transferKemSecret = false;
+      try {
+        ephemeralPair = generateEd25519Keypair();
+        if (!ephemeralPair.xPublic || !ephemeralPair.xSecret) {
+          fail("Unable to generate an ephemeral X25519 keypair");
+        }
+        keyAgreementSharedSecret = x25519SharedSecret(
+          ephemeralPair.xSecret,
+          recipient.keyAgreementPublicKey,
+        );
+        if (keyAgreementSharedSecret.byteLength !== 32) {
+          fail("X25519 returned an invalid shared-secret length");
+        }
+        encapsulated.push({
+          ...recipient,
+          encapsulation: Uint8Array.from(result.encapsulation),
+          sharedSecret: result.sharedSecret,
+          keyAgreementEphemeralPublicKey: Uint8Array.from(ephemeralPair.xPublic),
+          keyAgreementSharedSecret,
+        });
+        transferKemSecret = true;
+        keyAgreementSharedSecret = undefined;
+      } finally {
+        secureFillMany(
+          transferKemSecret ? undefined : result.sharedSecret,
+          keyAgreementSharedSecret,
+          ephemeralPair?.edSecret,
+          ephemeralPair?.xSecret,
+        );
+      }
     }
 
     const placeholders: MJKMSGV1Recipient[] = encapsulated.map((recipient) => ({
@@ -545,6 +575,8 @@ async function createEnvelope(
       kemKeyId: suite.kemKeyId,
       kemKeyFingerprint: Uint8Array.from(recipient.kemKeyFingerprint),
       encapsulation: Uint8Array.from(recipient.encapsulation),
+      keyAgreementPublicKey: Uint8Array.from(recipient.keyAgreementPublicKey),
+      keyAgreementEphemeralPublicKey: Uint8Array.from(recipient.keyAgreementEphemeralPublicKey),
       wrapping: {
         algorithm: suite.encryption,
         nonce: new Uint8Array(aead.sizes.nonce),
@@ -581,12 +613,22 @@ async function createEnvelope(
         recipient.identityFingerprint,
         { suites },
       );
-      const wrappingKey = await kdf.derive({
-        inputKeyMaterial: recipient.sharedSecret,
-        salt: envelopeId,
-        info,
-        length: aead.sizes.key as number,
-      });
+      const combinedSecret = new Uint8Array(
+        recipient.sharedSecret.byteLength + recipient.keyAgreementSharedSecret.byteLength,
+      );
+      combinedSecret.set(recipient.sharedSecret, 0);
+      combinedSecret.set(recipient.keyAgreementSharedSecret, recipient.sharedSecret.byteLength);
+      let wrappingKey: Uint8Array;
+      try {
+        wrappingKey = await kdf.derive({
+          inputKeyMaterial: combinedSecret,
+          salt: envelopeId,
+          info,
+          length: aead.sizes.key as number,
+        });
+      } finally {
+        secureFillMany(combinedSecret);
+      }
       wrapKeys.push(wrappingKey);
       const nonce = generateRandomBytes(aead.sizes.nonce);
       const ciphertext = await aead.encrypt({
@@ -601,6 +643,8 @@ async function createEnvelope(
         kemKeyId: suite.kemKeyId,
         kemKeyFingerprint: Uint8Array.from(recipient.kemKeyFingerprint),
         encapsulation: Uint8Array.from(recipient.encapsulation),
+        keyAgreementPublicKey: Uint8Array.from(recipient.keyAgreementPublicKey),
+        keyAgreementEphemeralPublicKey: Uint8Array.from(recipient.keyAgreementEphemeralPublicKey),
         wrapping: {
           algorithm: suite.encryption,
           nonce,
@@ -628,7 +672,9 @@ async function createEnvelope(
       },
     }, { suites });
   } finally {
-    for (const recipient of encapsulated) secureFillMany(recipient.sharedSecret);
+    for (const recipient of encapsulated) {
+      secureFillMany(recipient.sharedSecret, recipient.keyAgreementSharedSecret);
+    }
     for (const key of wrapKeys) secureFillMany(key);
     secureFillMany(cek);
     // KEM public keys and public transcript values are not secret. The
