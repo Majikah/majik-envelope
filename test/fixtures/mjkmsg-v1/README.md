@@ -1,15 +1,9 @@
 # MJKMSG V1 Conformance Vectors
 
-These fixtures freeze deterministic-CBOR envelope and transcript bytes for the V1 wire profile.
+These fixtures freeze deterministic-CBOR wire and transcript outputs for the V1 implementation baseline.
 
 All keys, fingerprints, encapsulations, nonces, and ciphertexts are synthetic public test material. They are not production credentials, real messages, or historical V3 fixtures.
 
-The vector corpus includes:
-- A complete shared-mode, one-recipient envelope.
-- HKDF recipient-wrap info.
-- Recipient-wrapper AAD.
-- Content AAD, including the full recipient wrapper.
-- An ML-KEM-768 public-key fingerprint input and its expected SHA-256 digest.
-- A small canonical-CBOR map encoding.
+The corpus records expected byte lengths and SHA-256 known-answer digests for a shared one-recipient envelope, HKDF recipient-wrap info, recipient-wrapper AAD, content AAD, and an ML-KEM-768 public-key fingerprint input. A small canonical map is also frozen as an exact hexadecimal vector.
 
-The complete byte vectors are Base64 encoded in `conformance-vectors.json`; the SHA-256 checksums and expected byte lengths provide compact independent checks. The KEM test public key is generated deterministically with byte[i] = i modulo 256. The vectors are test-only and must never be used for actual encryption or key establishment.
+The fixture recipe is explicit in `conformance-vectors.json`: the test KEM public key is generated deterministically with byte[i] = i modulo 256, and all other byte strings use the listed repeated-byte values or fixed envelope ID. The complete expected-byte digest provides a compact, byte-exact regression anchor. These vectors are test-only and must never be used for actual encryption or key establishment.
