@@ -1,7 +1,7 @@
 {
   "name": "@majikah/majik-envelope",
   "type": "module",
-  "description": "The post-quantum cryptographic engine for Majik Message. Implements Envelope Format using ML-KEM-768 (Kyber) and AES-256-GCM with multi-recipient support and transparent compression.",
+  "description": "MJKMSG V1 encrypted-message envelopes with deterministic CBOR, ML-KEM-768, HKDF-SHA-256, AES-256-GCM, and multi-recipient distribution.",
   "version": "0.3.0",
   "license": "Apache-2.0",
   "author": "Zelijah",
@@ -18,6 +18,9 @@
   "files": [
     "dist"
   ],
+  "bin": {
+    "mjkmsg": "./dist/cli/index.js"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Majikah/majik-envelope.git"
@@ -54,25 +57,20 @@
     "prepublishOnly": "npm run build",
     "package": "npm run build && npm version patch && git push && git push --tags",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "release:check": "npm run typecheck && npm test && npm run build && npm pack --dry-run"
   },
   "dependencies": {
     "@bokuweb/zstd-wasm": "^0.0.27",
-    "@majikah/majik-contact": "^0.2.0",
-    "@noble/hashes": "^2.3.0",
-    "@noble/post-quantum": "^0.7.1",
+    "@majikah/majik-contact": "^1.0.0",
+    "@majikah/majik-key": "^1.4.0",
+    "@noble/hashes": "^2.5.0",
     "@stablelib/aes": "^2.0.1",
-    "@stablelib/ed25519": "^2.1.0",
     "@stablelib/gcm": "^2.0.1",
-    "@stablelib/pbkdf2": "^2.0.1",
-    "@stablelib/sha256": "^2.0.1",
-    "@stablelib/x25519": "^2.0.1",
-    "ed2curve": "^0.3.0",
-    "fflate": "^0.8.3"
+    "fflate": "^0.8.3",
+    "@structured-world/structured-zstd": "^0.4.4"
   },
   "devDependencies": {
-    "@majikah/majik-key": "^1.0.2",
-    "@types/ed2curve": "^0.2.4",
     "@types/node": "^26.6.4",
     "typescript": "^7.0.2",
     "vitest": "^5.0.3"

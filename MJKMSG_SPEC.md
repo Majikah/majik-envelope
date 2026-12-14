@@ -1,0 +1,816 @@
+# MJKMSG — Majik Message Envelope Format
+
+**File Extension:** \`.mjkmsg\`  
+**Scanner Prefix:** \`~*$MJKMSG:\`  
+**Specification Version:** 1.0  
+**Current New-Format Protocol:** MJKMSG V1  
+**Current Payload Schema:** 1  
+**Status:** Implementation-aligned; V1 is the current writer  
+**Primary Suite:** ML-KEM-768 + HKDF-SHA-256 + AES-256-GCM + SHA-256
+
+---
+
+## Contents
+
+- [1. Overview](#1-overview)
+- [2. Scope and Terminology](#2-scope-and-terminology)
+- [3. Format Identification and Versioning](#3-format-identification-and-versioning)
+- [4. Representations](#4-representations)
+- [5. MJKMSG V1 Cryptographic Model](#5-mjkmsg-v1-cryptographic-model)
+- [6. V1 Envelope Structure](#6-v1-envelope-structure)
+- [7. Recipient and Distribution Model](#7-recipient-and-distribution-model)
+- [8. V1 Key Schedule and Recipient Wrapping](#8-v1-key-schedule-and-recipient-wrapping)
+- [9. Authentication Transcripts](#9-authentication-transcripts)
+- [10. Content Encoding and Compression](#10-content-encoding-and-compression)
+- [11. Encryption, Parsing, and Decryption](#11-encryption-parsing-and-decryption)
+- [12. Legacy V3 Compatibility](#12-legacy-v3-compatibility)
+- [13. Public API and CLI](#13-public-api-and-cli)
+- [14. Security Considerations](#14-security-considerations)
+- [15. Resource Limits](#15-resource-limits)
+- [16. Conformance and Interoperability](#16-conformance-and-interoperability)
+- [17. Non-Goals](#17-non-goals)
+- [18. Reference Documents](#18-reference-documents)
+
+---
+
+## 1. Overview
+
+**MJKMSG (Majik Message Envelope)** is a versioned encrypted-message format for bounded plaintext messages and byte payloads. An MJKMSG envelope carries its protocol and schema versions, public identity metadata, recipient key-establishment material, authenticated recipient key wrappers, content metadata, and encrypted content.
+
+The current new-format protocol, **MJKMSG V1**, uses:
+
+- ML-KEM-768 for post-quantum key establishment;
+- HKDF-SHA-256 to derive a per-recipient CEK-wrapping key;
+- AES-256-GCM for authenticated encryption of recipient CEKs and message content;
+- SHA-256 for KEM public-key fingerprints;
+- restricted deterministic CBOR for the canonical wire representation;
+- optional Zstandard compression, disabled by default.
+
+The same canonical MJKMSG V1 bytes are represented in two transports:
+
+1. a native \`.mjkmsg\` file containing deterministic-CBOR bytes directly; and
+2. a scanner string using the prefix \`~*$MJKMSG:\` followed by standard padded Base64 of those exact bytes.
+
+The scanner representation is not a second envelope format. Decoding its Base64 payload MUST yield exactly the bytes stored in the native file.
+
+MJKMSG evolved from a historical V3 message envelope. That legacy format used a one-byte version selector, a fixed identity fingerprint, and a JSON payload. It remains readable and decryptable through an isolated compatibility adapter, but it is no longer a writer format exposed by the package root API. V1 is the only new-format writer. V2 is reserved.
+
+### 1.1 Design Objectives
+
+MJKMSG is designed to provide:
+
+- **Confidentiality:** message content is recoverable only by a recipient holding the matching private KEM key.
+- **Authenticated encryption:** AES-GCM detects modification of the encrypted content and its authenticated metadata.
+- **Post-quantum key establishment:** the initial suite uses ML-KEM-768 as standardized in FIPS 203.
+- **Multi-recipient distribution:** one encrypted content payload can be shared with multiple recipients, or independent one-recipient envelopes can be created.
+- **Self-description:** the wire payload identifies the protocol version, schema, suite, content type, encoding, and recipient metadata.
+- **Canonical representation:** one deterministic-CBOR encoding is used for storage, scanners, transcripts, and interoperability.
+- **Bounded processing:** V1 defines strict message, recipient, metadata, CBOR, and decompression ceilings.
+- **Explicit compatibility:** legacy V3 can be read without reinterpreting malformed V1 input or silently rewriting historical data.
+
+### 1.2 Normative Language
+
+The terms **MUST**, **MUST NOT**, **REQUIRED**, **SHOULD**, **SHOULD NOT**, and **MAY** are normative requirements when describing format behavior.
+
+A conforming implementation MUST validate the declared protocol and schema versions. A reader MUST NOT reinterpret a malformed envelope as another protocol generation, suite, algorithm, or encoding.
+
+---
+
+## 2. Scope and Terminology
+
+### 2.1 Protocol Version Versus Payload Schema Version
+
+The **protocol version** identifies the cryptographic protocol generation and its processing rules. MJKMSG V1 uses protocol version 1.
+
+The **schema version** identifies the structure of the V1 deterministic-CBOR map. The current V1 schema version is 1.
+
+The protocol and schema versions are separate fields. A parser MUST validate both. A future schema revision that remains compatible with the V1 cryptographic protocol requires an explicitly specified schema version and reader policy. A protocol-level change to cryptographic processing, transcript construction, or interpretation requires a new protocol generation.
+
+V2 is reserved for a future protocol generation. It is not an alternate encoding of V1, a distribution mode, or an automatic fallback.
+
+### 2.2 Core Terms
+
+| Term | Meaning |
+|---|---|
+| Envelope | The complete MJKMSG binary object. |
+| Native representation | The deterministic-CBOR bytes stored in a \`.mjkmsg\` file. |
+| Scanner representation | The fixed text prefix followed by Base64 of the native bytes. |
+| Recipient | An identity authorized to recover the content-encryption key. |
+| KEM | Key-encapsulation mechanism; V1 uses ML-KEM-768. |
+| KEM shared secret | Secret output from ML-KEM encapsulation or decapsulation; used only as HKDF input keying material. |
+| CEK | Content-encryption key used to encrypt the message payload. |
+| Wrapping key | A per-recipient symmetric key derived with HKDF and used to encrypt the CEK. |
+| Wrapper | The authenticated encryption structure carrying one recipient's encrypted CEK. |
+| Transcript | A deterministic-CBOR encoding of domain-separated protocol context used as HKDF info or AEAD associated data. |
+| Shared mode | One envelope containing one encrypted content payload and multiple independently wrapped CEKs. |
+| Per-recipient mode | A set of independent one-recipient envelopes, one for each destination. |
+| Sender claim | Caller-supplied sender identity metadata; it is not a digital signature. |
+
+### 2.3 Public and Private Information
+
+The public envelope may reveal:
+
+- the protocol and schema versions;
+- the suite identifier;
+- the envelope ID;
+- sender metadata, when provided;
+- recipient identity fingerprints and public identity strings;
+- KEM key identifiers, public-key fingerprints, and encapsulation bytes;
+- content type, content encoding, and compression metadata;
+- ciphertext lengths and the selected distribution mode.
+
+The envelope MUST NOT contain:
+
+- plaintext;
+- a KEM private/secret key;
+- a KEM shared secret;
+- the CEK in cleartext;
+- a derived recipient wrapping key;
+- a passphrase or account unlock secret.
+
+Recipient identifiers are visible in the shared distribution mode. MJKMSG V1 does not hide the recipient list or ciphertext length.
+
+### 2.4 Whole-Message Scope
+
+MJKMSG V1 is a bounded whole-message format. It does not define chunk framing, streaming records, multipart containers, or multi-gigabyte file processing. The complete content ciphertext is held as one AEAD payload and is subject to the V1 64 MiB content ceiling.
+
+Applications that need file-oriented chunk streaming MUST use a format designed for that purpose, such as Majik File, rather than splitting or concatenating V1 MJKMSG envelopes.
+
+---
+
+## 3. Format Identification and Versioning
+
+### 3.1 MJKMSG V1 Identification
+
+A native MJKMSG V1 binary envelope is exactly one deterministic-CBOR top-level map. The map contains the text magic value \`MJKMSG\` and protocol version 1.
+
+There is no external V1 magic prefix, fixed binary header, version byte, or length prefix outside the CBOR object. The canonical CBOR map is the complete binary representation.
+
+The current top-level map has ten entries, so its canonical CBOR initial byte is the map-length encoding for ten entries. This byte is not a standalone version selector; the parser MUST decode the complete canonical CBOR structure and validate the magic and declared versions.
+
+### 3.2 Legacy V3 Identification
+
+Historical V3 binary envelopes begin with a single byte whose value is 3, followed by a 32-byte fingerprint and a UTF-8 JSON payload. The legacy parser is selected only for this exact leading version byte.
+
+A legacy V3 parse or authentication failure MUST NOT trigger V1 parsing.
+
+### 3.3 Version Policy
+
+| Operation | MJKMSG V1 | Legacy V3 | MJKMSG V2 |
+|---|---|---|---|
+| Create a new envelope | Supported; default writer | Not exposed by the package root API | Not specified |
+| Parse or inspect | Supported | Supported by read-only adapter | Rejected |
+| Decrypt | Supported | Supported by read-only adapter | Rejected |
+| Automatic downgrade/fallback | Forbidden | Forbidden | Forbidden |
+| Automatic migration during read | Forbidden | Forbidden | Not applicable |
+
+The public root \`MajikEnvelope\` class writes and reads V1 only. A separate dispatch function selects V1 or legacy V3 based on the unambiguous binary representation. It does not retry another parser after failure.
+
+---
+
+## 4. Representations
+
+### 4.1 Native File
+
+The native file extension is:
+
+~~~text
+.mjkmsg
+~~~
+
+A V1 file MUST contain exactly one deterministic-CBOR envelope and no leading bytes, trailing bytes, concatenated CBOR items, text wrapper, or external version header.
+
+A reader MUST reject an empty file, a truncated CBOR item, trailing bytes, and an encoded object exceeding the V1 resource ceiling.
+
+### 4.2 Scanner String
+
+The scanner prefix is:
+
+~~~text
+~*$MJKMSG:
+~~~
+
+The complete V1 scanner string is:
+
+~~~text
+~*$MJKMSG:<standard-padded-base64>
+~~~
+
+The Base64 payload MUST decode to exactly the canonical native MJKMSG V1 bytes. The Base64 representation MUST use the standard alphabet and canonical padding. A parser MUST reject malformed or non-canonical Base64.
+
+The scanner string is a transport representation. It MUST NOT alter, omit, normalize, or reconstruct any field in the binary envelope.
+
+### 4.3 Byte-Preserving Conversion
+
+Conversion between native and scanner representations MUST preserve the underlying envelope bytes:
+
+- native to scanner: Base64-encode the complete native bytes and prepend the fixed prefix;
+- scanner to native: validate the prefix and Base64, then return the decoded bytes.
+
+For V1, a parse-and-reserialize operation MUST also reproduce the same deterministic-CBOR bytes. For legacy V3, the read-only adapter retains and returns the original V3 bytes without converting them into V1.
+
+### 4.4 Media Type
+
+This specification defines the \`.mjkmsg\` extension and scanner prefix. A registered IANA media type is not asserted by this document. Applications SHOULD identify a MJKMSG file using its extension and validated content rather than inventing an unregistered media type.
+
+---
+
+## 5. MJKMSG V1 Cryptographic Model
+
+### 5.1 Initial Suite
+
+The default V1 suite identifier is:
+
+~~~text
+suite:mjkmsg-v1-ml-kem-768-hkdf-sha256-aes-256-gcm-sha-256-v1
+~~~
+
+| Role | Identifier / primitive |
+|---|---|
+| KEM | \`pq:ml-kem-768\` (Majik Key KeyId) |
+| KDF | \`kdf:hkdf-sha256\` |
+| AEAD | \`aead:aes-256-gcm\` |
+| Hash | \`hash:sha-256\` |
+| Optional compression | \`compression:zstd\` |
+
+The suite registry is authoritative for the algorithms and parameters. A reader or writer MUST reject an unknown or unapproved suite identifier. Primitive availability alone does not authorize an algorithm or suite for V1.
+
+The V1 implementation MUST NOT negotiate a different algorithm after an operation fails. There is no implicit classical KEM fallback, AEAD fallback, KDF fallback, or alternative suite retry.
+
+### 5.2 Key Material
+
+The initial suite uses:
+
+| Value | Size |
+|---|---:|
+| ML-KEM-768 public key | 1,184 bytes |
+| ML-KEM-768 secret key | 2,400 bytes |
+| ML-KEM-768 encapsulation | 1,088 bytes |
+| ML-KEM shared secret | 32 bytes |
+| CEK | 32 bytes |
+| HKDF-SHA-256 digest | 32 bytes |
+| AES-256-GCM nonce | 12 bytes |
+| AES-256-GCM tag | 16 bytes |
+| Wrapped CEK ciphertext | 48 bytes |
+
+The raw KEM shared secret MUST be used only as HKDF input keying material. It MUST NOT be used directly as an AES-GCM key.
+
+### 5.3 Majik Key and Identity Inputs
+
+The cryptographic core accepts normalized identity values and raw KEM key bytes. It does not require or retain Majik Contact objects.
+
+A normalized public recipient input contains exactly:
+
+- \`identityFingerprint\`: non-empty caller-supplied identity fingerprint string;
+- \`identityPublicKey\`: non-empty caller-supplied public identity/address string;
+- \`kemPublicKey\`: raw ML-KEM-768 public-key bytes.
+
+A normalized decryption input contains the same identity fields plus:
+
+- \`kemSecretKey\`: raw ML-KEM-768 secret-key bytes.
+
+The higher-level Majik identity integration MUST obtain these values from a validated Majik Key account and verify account-to-key ownership before calling the core. The core checks string shape, KEM key sizes, and the KEM public-key fingerprint. It does not independently establish that arbitrary caller-supplied identity strings belong to the supplied KEM keypair.
+
+### 5.4 CEK Lifecycle
+
+Each envelope MUST use a fresh random 32-byte CEK. The CEK MUST be independent from every KEM shared secret and every previously generated envelope key.
+
+A shared-mode envelope uses one CEK for its one content ciphertext. A per-recipient output uses its own independent CEK.
+
+CEKs, KEM shared secrets, and derived wrapping keys SHOULD be cleared on every success and failure path as soon as they are no longer needed. Zeroization in managed runtimes is best effort; it does not prove that no copies exist elsewhere in memory.
+
+---
+
+## 6. V1 Envelope Structure
+
+### 6.1 Top-Level Map
+
+The V1 envelope is one deterministic-CBOR map with exactly ten entries. Its unsigned integer keys MUST be encoded in ascending order.
+
+| Key | Name | CBOR type | Required value |
+|---:|---|---|---|
+| 0 | magic | text | Exactly \`MJKMSG\` |
+| 1 | protocolVersion | unsigned integer | Exactly 1 |
+| 2 | schemaVersion | unsigned integer | Exactly 1 |
+| 3 | envelopeId | byte string | Exactly 16 bytes |
+| 4 | distributionMode | unsigned integer | 0 shared; 1 per-recipient |
+| 5 | suiteId | text | Registered V1 suite identifier |
+| 6 | sender | null or map | Optional sender claim represented as null when absent |
+| 7 | recipients | array | 1–128 recipient maps |
+| 8 | content | map | Content descriptor |
+| 9 | encryptedPayload | map | Content nonce and ciphertext |
+
+The schema is closed. Unknown or missing top-level keys MUST be rejected. A parser MUST NOT ignore unrecognized fields.
+
+### 6.2 Sender Map
+
+A non-null sender map contains exactly two unsigned integer keys:
+
+| Key | Name | CBOR type |
+|---:|---|---|
+| 0 | identityFingerprint | Non-empty text; maximum 256 UTF-8 bytes |
+| 1 | identityPublicKey | Non-empty text; maximum 256 UTF-8 bytes |
+
+The sender is optional and defaults to null. A sender claim is transcript-bound metadata, not a signature and not proof of authorship.
+
+The sender is not implicitly included in the recipient list. An application that requires the sender to decrypt the message MUST include the sender explicitly as a recipient.
+
+### 6.3 Recipient Map
+
+Each recipient map contains exactly six unsigned integer keys:
+
+| Key | Name | CBOR type |
+|---:|---|---|
+| 0 | identityFingerprint | Non-empty text; maximum 256 UTF-8 bytes |
+| 1 | identityPublicKey | Non-empty text; maximum 256 UTF-8 bytes |
+| 2 | kemKeyId | Text; exactly the selected suite KEM KeyId |
+| 3 | kemKeyFingerprint | Byte string; exactly the suite hash output length |
+| 4 | encapsulation | Byte string; selected KEM handler's required length |
+| 5 | wrapping | Recipient CEK wrapper map |
+
+The account identity fingerprint and KEM public-key fingerprint are different values and MUST NOT be conflated.
+
+For the initial suite, the recipient KEM KeyId is \`pq:ml-kem-768\`, the encapsulation is 1,088 bytes, and the KEM public-key fingerprint is 32 bytes.
+
+Recipient entries MUST be sorted lexicographically by the UTF-8 byte sequence of \`identityFingerprint\`. Duplicate identity fingerprints MUST be rejected. A writer sorts before encoding. A reader rejects a recipient array that is not already sorted; it MUST NOT silently sort incoming wire data.
+
+### 6.4 Recipient CEK Wrapper Map
+
+The wrapper map contains exactly three unsigned integer keys:
+
+| Key | Name | CBOR type |
+|---:|---|---|
+| 0 | algorithm | Text; exactly the selected suite AEAD identifier |
+| 1 | nonce | Byte string; exactly the AEAD nonce size |
+| 2 | ciphertext | Byte string; wrapped CEK followed by the complete AEAD tag |
+
+For AES-256-GCM, the wrapper nonce is 12 bytes and wrapper ciphertext is exactly 48 bytes (32-byte encrypted CEK plus 16-byte tag).
+
+### 6.5 Content Descriptor Map
+
+The content descriptor contains exactly three unsigned integer keys:
+
+| Key | Name | CBOR type |
+|---:|---|---|
+| 0 | contentType | Non-empty text; maximum 255 UTF-8 bytes |
+| 1 | contentEncoding | Unsigned integer: 0 opaque bytes, 1 UTF-8 text |
+| 2 | compression | null or compression descriptor map |
+
+The compression descriptor contains exactly two unsigned integer keys:
+
+| Key | Name | CBOR type |
+|---:|---|---|
+| 0 | algorithm | Text; suite-authorized compression identifier |
+| 1 | uncompressedLength | Unsigned integer; 0–64 MiB |
+
+The compression descriptor is null when content is not compressed. A reader MUST NOT infer compression from content type, ciphertext, file extension, or payload appearance.
+
+### 6.6 Encrypted Payload Map
+
+The encrypted payload map contains exactly two unsigned integer keys:
+
+| Key | Name | CBOR type |
+|---:|---|---|
+| 0 | nonce | Byte string; exactly the suite AEAD nonce size |
+| 1 | ciphertext | Byte string; encrypted content followed by the complete AEAD tag |
+
+For the initial suite, the content nonce is 12 bytes and the tag is 16 bytes. The ciphertext body, excluding the tag, MUST NOT exceed 64 MiB.
+
+---
+
+## 7. Recipient and Distribution Model
+
+### 7.1 Shared Mode
+
+Shared mode uses distribution value 0 and contains between 1 and 128 recipient entries.
+
+1. Generate one fresh CEK and one content nonce.
+2. Encapsulate independently to each recipient's ML-KEM public key.
+3. Derive a separate wrapping key for each recipient.
+4. Encrypt the same CEK independently for each recipient using that recipient's wrapper nonce and wrapper AAD.
+5. Construct content AAD using the complete ordered recipient list, including every authenticated wrapper.
+6. Encrypt the content exactly once using the CEK and content nonce.
+
+The same content ciphertext is decryptable by every listed recipient that holds the matching private key. Each recipient receives a distinct KEM encapsulation and CEK wrapper.
+
+Shared mode exposes the recipient list to anyone who can read the envelope.
+
+### 7.2 Per-Recipient Mode
+
+Per-recipient mode uses distribution value 1 and each output envelope MUST contain exactly one recipient.
+
+For each recipient, the writer MUST create an independent envelope with:
+
+- a fresh envelope ID;
+- a fresh CEK;
+- a fresh KEM encapsulation and KEM shared secret;
+- a fresh derived wrapping key;
+- a fresh recipient-wrapper nonce;
+- a fresh content nonce;
+- a fresh CEK wrapper and content ciphertext.
+
+The writer MUST NOT reuse a CEK or either AEAD nonce across outputs. One output MUST NOT disclose the other outputs' recipients.
+
+The SDK returns a collection of completed envelopes. If generating one member of the collection fails, the operation MUST fail rather than returning an incomplete result as a successful distribution.
+
+### 7.3 Duplicate Recipients and Sender Inclusion
+
+The writer MUST reject duplicate recipient identity fingerprints. It MUST NOT silently merge entries with conflicting public identity or KEM key material.
+
+Sender metadata is optional and is not automatically treated as a recipient. Applications that need sender-side decryption must include a sender recipient entry explicitly.
+
+---
+
+## 8. V1 Key Schedule and Recipient Wrapping
+
+For each recipient:
+
+1. Validate the recipient's ML-KEM-768 public key using the Majik Key KEM handler.
+2. Compute the KEM public-key fingerprint described in §8.1.
+3. Perform ML-KEM encapsulation to produce the 1,088-byte encapsulation and 32-byte KEM shared secret.
+4. Construct the recipient wrapping-key HKDF info map described in §8.2.
+5. Derive a 32-byte wrapping key using HKDF-SHA-256:
+   - input key material: the KEM shared secret;
+   - salt: the 16-byte envelope ID;
+   - info: the exact deterministic-CBOR bytes from §8.2;
+   - output length: 32 bytes.
+6. Construct recipient-wrapper AAD as described in §9.2.
+7. Generate an independent 12-byte wrapper nonce.
+8. Encrypt the 32-byte CEK with AES-256-GCM using the wrapping key, wrapper nonce, and wrapper AAD.
+9. Store the encapsulation and authenticated wrapper in the recipient entry.
+10. Clear the KEM shared secret and derived wrapping key on a best-effort basis.
+
+KEM shared secrets MUST NOT be used directly as AEAD keys. Delimiter-only string concatenation MUST NOT be used in place of the deterministic-CBOR transcript.
+
+### 8.1 KEM Public-Key Fingerprint
+
+The KEM public-key fingerprint is the suite hash over the deterministic-CBOR encoding of this map:
+
+| Key | Value |
+|---:|---|
+| 0 | \`MajikEnvelope/MJKMSG/V1/kem-public-key-fingerprint\` |
+| 1 | KEM KeyId text |
+| 2 | Raw KEM public-key byte string |
+
+The public key MUST be validated against the selected KEM handler before encoding. The digest length is exactly the selected hash handler's output length. For the initial suite it is 32 bytes.
+
+The KEM key fingerprint identifies the actual KEM public key. It is separate from the account identity fingerprint and MUST be compared with the local key before decapsulation.
+
+### 8.2 HKDF Info Map
+
+The HKDF info value is the deterministic-CBOR encoding of this map:
+
+| Key | Value |
+|---:|---|
+| 0 | \`MajikEnvelope/MJKMSG/V1/recipient-wrap-key\` |
+| 1 | Protocol version, exactly 1 |
+| 2 | Suite identifier |
+| 3 | Envelope ID |
+| 4 | Recipient identity fingerprint |
+| 5 | KEM KeyId |
+| 6 | KEM public-key fingerprint |
+| 7 | KEM encapsulation bytes |
+
+The exact encoded bytes are passed as HKDF \`info\`. The envelope ID is also the HKDF salt.
+
+---
+
+## 9. Authentication Transcripts
+
+All transcript maps use the same restricted deterministic-CBOR codec as the envelope. Domain identifiers are exact, case-sensitive UTF-8 strings. Map keys are unsigned integers in ascending order.
+
+### 9.1 KEM Fingerprint Transcript
+
+The fingerprint transcript is described in §8.1. It includes the domain string, KEM KeyId, and actual raw public-key bytes. A fingerprint computed for one KEM KeyId MUST NOT be reused for another.
+
+### 9.2 Recipient-Wrapper AAD Map
+
+Recipient-wrapper AAD is the deterministic-CBOR encoding of:
+
+| Key | Value |
+|---:|---|
+| 0 | \`MajikEnvelope/MJKMSG/V1/recipient-wrap-aad\` |
+| 1 | Magic value |
+| 2 | Protocol version |
+| 3 | Schema version |
+| 4 | Envelope ID |
+| 5 | Distribution mode (0 shared, 1 per-recipient) |
+| 6 | Suite identifier |
+| 7 | Sender map or null |
+| 8 | Complete content descriptor |
+| 9 | Recipient identity fingerprint |
+| 10 | Recipient identity public key |
+| 11 | KEM KeyId |
+| 12 | KEM public-key fingerprint |
+| 13 | KEM encapsulation bytes |
+
+The wrapper map is excluded from its own AAD to avoid circular construction. This binds a wrapped CEK to its recipient, KEM key, encapsulation, envelope, sender claim, content descriptor, suite, and distribution mode.
+
+### 9.3 Content AAD Map
+
+Content AAD is the deterministic-CBOR encoding of:
+
+| Key | Value |
+|---:|---|
+| 0 | \`MajikEnvelope/MJKMSG/V1/content-aad\` |
+| 1 | Magic value |
+| 2 | Protocol version |
+| 3 | Schema version |
+| 4 | Envelope ID |
+| 5 | Distribution mode (0 shared, 1 per-recipient) |
+| 6 | Suite identifier |
+| 7 | Sender map or null |
+| 8 | Complete ordered recipient array, including every wrapper map |
+| 9 | Complete content descriptor |
+
+The encrypted-payload map is excluded because it contains the output being authenticated.
+
+The writer MUST finalize all recipient wrappers before constructing content AAD and encrypting the content. The reader MUST reconstruct the exact same AAD bytes from the validated envelope.
+
+---
+
+## 10. Content Encoding and Compression
+
+### 10.1 Opaque Bytes
+
+Content encoding value 0 means the decrypted payload is opaque bytes. The SDK MUST return bytes and MUST NOT silently interpret them as UTF-8, JSON, or another media format.
+
+The content type remains application metadata. It does not authorize automatic parsing or execution.
+
+### 10.2 UTF-8 Text
+
+Content encoding value 1 means the plaintext is UTF-8 text. The writer MUST reject malformed UTF-8 input. A text convenience method MAY decode the successfully authenticated plaintext with fatal UTF-8 handling.
+
+The raw byte-oriented decrypt method remains available for both content encodings.
+
+### 10.3 Compression
+
+Compression is disabled by default. When explicitly requested:
+
+1. The selected compression algorithm MUST be permitted by the suite and present in the compression registry.
+2. The writer compresses the plaintext before content encryption.
+3. The writer SHOULD retain the compressed representation only when it is smaller than the original plaintext.
+4. The content descriptor records the codec identifier and exact original plaintext byte length.
+5. The ciphertext contains the compressed bytes.
+6. The reader MUST authenticate the content AEAD before decompressing.
+7. The reader MUST use the authenticated expected output length and enforce the V1 output ceiling.
+8. The reader MUST reject decompression output that is shorter or longer than the declared length.
+
+The initial optional codec is Zstandard. The registry and suite allow-list are authoritative; readers MUST NOT infer a different codec or attempt a fallback.
+
+Compression can expose information through ciphertext length when attacker-controlled and secret content are compressed together. Applications SHOULD avoid compressing mixed-trust secrets and attacker-controlled data in the same message.
+
+---
+
+## 11. Encryption, Parsing, and Decryption
+
+### 11.1 Encryption
+
+A V1 writer MUST:
+
+1. Validate plaintext type and size.
+2. Validate the content type, content encoding, and optional compression request.
+3. Normalize sender and recipient identity fields.
+4. Validate every recipient KEM public key and compute its KEM public-key fingerprint.
+5. Reject duplicate recipients and sort recipient entries by the specified UTF-8 fingerprint order.
+6. Generate fresh envelope cryptographic material.
+7. Encapsulate to each recipient and derive independent wrapping keys with the suite KDF.
+8. Authenticate each CEK wrapper with the recipient-wrapper AAD.
+9. Construct content AAD from the final, complete recipient list and content descriptor.
+10. Encrypt the content with the fresh CEK and content nonce.
+11. Validate the completed logical envelope and encode it as one deterministic-CBOR item.
+
+The sender MUST NOT be silently inserted into the recipient list. A successful encryption returns a completed envelope; failure MUST NOT be represented as a successful partial result.
+
+### 11.2 Parsing
+
+A V1 parser MUST:
+
+- accept exactly one CBOR item;
+- validate the restricted deterministic-CBOR encoding;
+- reject indefinite lengths, non-shortest integer/length forms, unordered or duplicate map keys, negative integers, tags, floating-point values, unsupported simple values, invalid UTF-8, and trailing bytes;
+- enforce CBOR byte, text, item-count, and nesting limits;
+- require exactly the top-level and nested keys defined in §6;
+- validate the magic, protocol version, schema version, suite, distribution mode, recipient cardinality, recipient order, and duplicate policy;
+- validate KEM and AEAD field lengths using the selected handler registries;
+- enforce the metadata and ciphertext limits.
+
+Structural parsing does not authenticate the ciphertext. Inspect and validate operations MUST NOT claim cryptographic integrity solely because the schema is valid.
+
+### 11.3 Decryption
+
+A V1 decryptor MUST:
+
+1. Parse and validate the declared V1 envelope without attempting another protocol generation.
+2. Resolve the declared suite and its registered handlers.
+3. Normalize the local recipient identity and key material.
+4. Find the recipient entry using the identity fingerprint and require the public identity value to match.
+5. Compute the fingerprint of the supplied local KEM public key and compare it with the recipient entry before decapsulation.
+6. Decapsulate the recipient's KEM encapsulation using the matching secret key.
+7. Reconstruct the recipient HKDF info and wrapper AAD and derive the wrapping key.
+8. Authenticate and decrypt the wrapped CEK. An absent or invalid CEK MUST fail closed.
+9. Reconstruct content AAD from the entire ordered recipient set and authenticated wrappers.
+10. Authenticate and decrypt the content ciphertext.
+11. Only after successful content authentication, decompress when the authenticated descriptor specifies compression.
+12. Enforce the exact expected decompressed length and V1 plaintext limit.
+13. Validate UTF-8 when the content encoding is declared UTF-8.
+14. Return the plaintext bytes or explicitly requested text result.
+
+The implementation MUST NOT release unauthenticated plaintext. Wrapper authentication failure, wrong recipient identity, mismatched KEM key fingerprint, content tag failure, or decompression failure MUST produce a decryption failure without fallback.
+
+### 11.4 Secret Cleanup
+
+CEKs, KEM shared secrets, derived wrapping keys, and temporary decrypted/compressed buffers SHOULD be cleared in \`finally\` paths. The implementation MUST NOT mutate a private key buffer owned by a Majik Key account; the account's lock operation is responsible for clearing its key store.
+
+Zeroization in a garbage-collected runtime is best effort and is not a formal guarantee that copies are absent.
+
+---
+
+## 12. Legacy V3 Compatibility
+
+### 12.1 Historical V3 Layout
+
+Legacy V3 binary envelopes use:
+
+1. one version byte with value 3;
+2. a fixed 32-byte fingerprint;
+3. a UTF-8 JSON payload.
+
+The historical scanner representation uses the same \`~*$MJKMSG:\` prefix followed by Base64 of that legacy binary object.
+
+V3 used a historical whole-message AES-GCM design with ML-KEM-768 recipient key establishment. It is not the V1 wire schema or V1 key schedule.
+
+### 12.2 Read-Only Policy
+
+The package root exposes \`MajikEnvelopeV3\` as a read-only compatibility adapter. It supports legacy V3 parsing, metadata inspection, byte-preserving serialization, and decryption. It does not expose the legacy V3 encryption writer.
+
+The new \`MajikEnvelope\` class writes and reads V1 only. Applications that must accept both formats use \`parseMJKMSG()\` or \`parseMJKMSGString()\`, which return a discriminated version result.
+
+### 12.3 No Implicit Migration
+
+Reading or decrypting a V3 message MUST NOT silently convert it into V1. An explicit migration operation, if added in the future, must decrypt the source and create an entirely new V1 envelope with new cryptographic material. The application must make that operation visible to the caller.
+
+---
+
+## 13. Public API and CLI
+
+### 13.1 V1 SDK API
+
+The public V1 class is \`MajikEnvelope\`.
+
+| API | Purpose |
+|---|---|
+| \`MajikEnvelope.encrypt(options)\` | Create a shared-mode V1 envelope |
+| \`MajikEnvelope.encryptShared(options)\` | Explicit shared-mode alias |
+| \`MajikEnvelope.encryptPerRecipient(options)\` | Create independent one-recipient envelopes |
+| \`envelope.decrypt(recipient)\` | Return authenticated plaintext bytes |
+| \`envelope.decryptText(recipient)\` | Return authenticated UTF-8 text when declared |
+| \`envelope.toMJKMSG()\` | Return canonical native binary bytes |
+| \`MajikEnvelope.fromMJKMSG(bytes)\` | Parse exactly one V1 native envelope |
+| \`envelope.toMJKMSGString()\` | Return the scanner representation |
+| \`MajikEnvelope.fromMJKMSGString(value)\` | Parse exactly one V1 scanner string |
+| \`parseMJKMSG(bytes)\` | Dispatch binary V1 or legacy V3 input |
+| \`parseMJKMSGString(value)\` | Dispatch scanner V1 or legacy V3 input |
+
+There are intentionally no public \`toCBOR()\` or \`fromCBOR()\` methods. The API names identify the MJKMSG format, not its underlying serialization primitive.
+
+The core API accepts normalized identity fields and raw KEM bytes. Higher-level identity integrations are responsible for proving the association between account identity and KEM key material.
+
+### 13.2 CLI
+
+The Node-only executable is \`mjkmsg\`. It provides:
+
+- \`encrypt\` — encrypt bounded plaintext files;
+- \`decrypt\` — decrypt V1 or legacy V3 files/scanner representations;
+- \`inspect\` — show public envelope metadata without authentication;
+- \`validate\` — validate format/schema/resource limits without authentication;
+- \`convert\` — convert native/scanner representations without decrypting;
+- \`algorithms\` — list registered handlers and approved suites.
+
+CLI file operations MUST use bounded reads, atomic output publication, explicit overwrite authorization, and secure passphrase input. Node-only modules MUST remain under the CLI directories and MUST NOT be imported by the browser-compatible protocol core.
+
+---
+
+## 14. Security Considerations
+
+### 14.1 Sender Authentication
+
+A sender identity fingerprint or public identity string in the envelope is a claim. It is not a digital signature and does not prove authorship.
+
+Sender authentication requires a separately specified signing and verification mechanism with a defined identity trust policy.
+
+### 14.2 Replay Prevention
+
+MJKMSG V1 does not prevent an application or server from delivering the same valid envelope more than once. Replay prevention belongs to the messaging application or a separately specified protocol extension.
+
+### 14.3 Forward Secrecy
+
+Encrypting to a recipient's long-term ML-KEM key does not provide forward secrecy against later compromise of the matching long-term secret key. V1 does not define ephemeral forward-secret recipient key agreement.
+
+### 14.4 Recipient Privacy
+
+Shared mode exposes the complete recipient list. Per-recipient mode limits the envelope to one recipient per output, but does not provide traffic-analysis resistance or conceal the fact that separate deliveries exist outside the envelope.
+
+### 14.5 Length and Metadata Leakage
+
+The format exposes ciphertext length, content type, content encoding, recipient identities, distribution mode, and optional compression metadata. It does not provide padding or message-length hiding.
+
+### 14.6 Compression Side Channels
+
+Compression can reveal information through ciphertext length. It is disabled by default and should not be used with mixed-trust attacker-controlled and secret content unless the application has assessed the leakage.
+
+### 14.7 Identity Ownership
+
+The V1 core validates identity string shape and binds those strings into KDF/AAD transcripts. It does not independently prove that an identity fingerprint/public identity belongs to the supplied KEM keypair. The higher-level Majik identity adapter MUST verify account-to-key ownership before supplying normalized inputs.
+
+### 14.8 Endpoint and Memory Security
+
+Once plaintext is returned to the application, confidentiality depends on endpoint memory handling, logs, backups, device security, and application behavior. Best-effort zeroization does not protect a compromised endpoint.
+
+### 14.9 Security Claims
+
+Do not describe MJKMSG V1 as unbreakable, quantum-proof, forward-secret, sender-authenticated, replay-proof, anonymous, or recipient-private. ML-KEM-768 is the standardized post-quantum KEM in the initial suite; overall security also depends on symmetric encryption, key lifecycle, transcript correctness, implementation, and endpoints.
+
+The implementation has not received an independent cryptographic audit merely by passing its automated tests. Production-readiness claims require independent review.
+
+---
+
+## 15. Resource Limits
+
+The normative V1 resource ceilings are:
+
+| Resource | Maximum / rule |
+|---|---:|
+| Recipient entries | 1–128 |
+| Encoded metadata | 1 MiB |
+| Plaintext before compression | 64 MiB |
+| Compressed content bytes | 64 MiB |
+| Declared uncompressed length | 64 MiB |
+| Content ciphertext including initial-suite tag | 64 MiB + 16 bytes |
+| Complete encoded envelope | 68,157,456 bytes |
+| Content type | 255 UTF-8 bytes |
+| Identity fingerprint/public identity field | 256 UTF-8 bytes each |
+| Suite/algorithm identifier | 128 UTF-8 bytes |
+| Envelope ID | Exactly 16 bytes |
+| ML-KEM-768 encapsulation | Exactly 1,088 bytes |
+| KEM public-key fingerprint | Exactly 32 bytes |
+| AES-GCM nonce | Exactly 12 bytes |
+| Wrapped CEK ciphertext | Exactly 48 bytes |
+| CBOR nesting depth | 4 |
+| CBOR item count | 4,096 |
+
+Metadata accounting is the complete encoded-CBOR length minus the raw byte length of the encrypted-payload ciphertext byte string. CBOR headers and all other fields, including the ciphertext byte-string length header, count toward the metadata ceiling.
+
+Implementations MAY enforce stricter per-operation limits. They MUST NOT exceed the V1 maxima. Lengths and collection cardinality MUST be checked before large copies or allocations. Decompression MUST be bounded by the authenticated expected length and the V1 ceiling.
+
+---
+
+## 16. Conformance and Interoperability
+
+A conforming implementation must reproduce the exact V1 field assignments, integer map keys, transcript domains, HKDF inputs, AAD bytes, and resource limits in this specification and the companion wire specification.
+
+The repository conformance corpus is stored under \`test/fixtures/mjkmsg-v1/\`. It includes synthetic known-answer byte lengths and SHA-256 digests for a complete envelope and the main transcript constructions.
+
+Tests cover:
+
+- deterministic-CBOR canonical encoding and malformed CBOR rejection;
+- closed top-level and nested schemas;
+- suite, KEM, AEAD, and compression identifier validation;
+- recipient sorting and duplicate rejection;
+- KEM public-key fingerprint construction;
+- HKDF info, recipient-wrapper AAD, and content AAD known-answer vectors;
+- real ML-KEM-768 encryption/decryption round trips;
+- shared and per-recipient distribution;
+- wrong keys and tampering;
+- compression and authenticated output lengths;
+- V1 and legacy V3 parser dispatch.
+
+The in-repository tests do not substitute for independent, cross-implementation conformance testing. Independent implementations must compare exact bytes, not merely compare decoded logical objects.
+
+---
+
+## 17. Non-Goals
+
+MJKMSG V1 does not define:
+
+- streaming/chunked message encryption;
+- multi-gigabyte payloads;
+- hidden recipient lists or length-hiding padding;
+- sender digital signatures;
+- replay protection;
+- forward-secret ephemeral recipient key agreement;
+- automatic algorithm negotiation or protocol fallback;
+- automatic V3-to-V1 migration;
+- plaintext or private-key storage inside serialized envelopes;
+- an IANA media-type registration.
+
+---
+
+## 18. Reference Documents
+
+- [MJKMSG V1 Wire Specification](./docs/MJKMSG_V1_WIRE_SPEC.md) — exact CBOR keys, suite identifiers, transcript maps, and frozen resource ceilings.
+- [Compatibility and Migration](./docs/COMPATIBILITY.md) — V1/V3 parsing and package API migration policy.
+- [Security Review](./docs/SECURITY_REVIEW.md) — threat model, identity trust boundary, known limitations, and independent-review requirements.
+- [Cryptographic Handler Contracts](./docs/CRYPTO_HANDLER_CONTRACTS.md) — primitive handler and registry contracts.
+- [CLI Design](./docs/CLI_DESIGN.md) — command behavior and filesystem/passphrase safety.
+- [Implementation Checklist](./IMPLEMENTATION_CHECKLIST.md) — implementation tracking and release gates.

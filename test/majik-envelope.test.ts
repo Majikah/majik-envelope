@@ -1,18 +1,19 @@
 // majik-envelope.test.ts
 //
-// These tests exercise MajikEnvelope against real post-quantum cryptography
-// (@noble/post-quantum ML-KEM-768) and real AES-256-GCM. We avoid mocking the
-// core crypto layer so that real encapsulation/decapsulation cycles are verified,
+// These tests exercise MajikEnvelope against Majik Key's real ML-KEM-768
+// primitive and real AES-256-GCM. The compatibility layer delegates KEM
+// operations to Majik Key, preserving the existing V3 wire representation.
 // ensuring the underlying 32-byte shared secrets properly flow into the AES
 // symmetric ciphers.
 
 import { Buffer } from "node:buffer";
 
 import { describe, it, expect, vi, beforeAll } from "vitest";
-import { MajikEnvelope } from "../src/majik-envelope";
+import { MajikEnvelope } from "../src/protocol/legacy/v3/majik-envelope.js";
 
 import { MajikEnvelopeError } from "../src/core/error";
-import type { MajikIdentity, MajikRecipient } from "../src/majik-envelope";
+import type { MajikIdentity, MajikRecipient } from "../src/protocol/legacy/v3/majik-envelope.js";
+import { ContactKeyId } from "@majikah/majik-contact";
 import type { MajikContact } from "@majikah/majik-contact";
 import { getTestKey } from "./helpers/crypto";
 
@@ -20,7 +21,7 @@ const CRYPTO_TIMEOUT = 30_000;
 
 // ── MOCK DEPENDENCIES ────────────────────────────────────────────────────────
 
-vi.mock("../src/core/compressor/majik-compressor", () => ({
+vi.mock("../src/protocol/legacy/v3/majik-compressor.js", () => ({
   MajikCompressor: {
     compress: vi.fn(async (type: string, text: string) => `mjkcmp:${text}`),
     decompress: vi.fn(async (type: string, text: string) =>
@@ -301,24 +302,34 @@ describe("MajikEnvelope Class Unit Tests", () => {
 
   // ── 5. CONTACT & RECIPIENT HELPERS ──────────────────────────────────────────
   describe("Contact Helper Mappers", () => {
-    it("should map a valid MajikContact to a MajikRecipient", async () => {
+    it("should map raw MajikContact 1.x key bytes to a MajikRecipient", async () => {
+      const mlKemPublicKey = new Uint8Array(1184).fill(1);
+      const getPublicKey = vi.fn((id: string) =>
+        id === ContactKeyId.ML_KEM_768 ? mlKemPublicKey : undefined,
+      );
       const mockContact = {
         fingerprint: dummyBase64String(32),
-        mlKey: dummyBase64String(1184),
-      } as MajikContact;
+        getPublicKey,
+      } as unknown as MajikContact;
 
       const recipient =
         await MajikEnvelope.buildMajikRecipientFromContact(mockContact);
 
+      expect(getPublicKey).toHaveBeenCalledWith(ContactKeyId.ML_KEM_768);
       expect(recipient.fingerprint).toBe(mockContact.fingerprint);
-      expect(recipient.mlKemPublicKey.length).toBe(1184);
+      expect(recipient.mlKemPublicKey).toBe(mlKemPublicKey);
     });
 
     it("should build and deduplicate multiple recipients from contacts", async () => {
+      const buildContact = (fingerprint: string): MajikContact => ({
+        fingerprint,
+        getPublicKey: (id: string) =>
+          id === ContactKeyId.ML_KEM_768 ? new Uint8Array(1184).fill(1) : undefined,
+      }) as unknown as MajikContact;
       const mockContacts = [
-        { fingerprint: "fp-1", mlKey: dummyBase64String(1184) } as MajikContact,
-        { fingerprint: "fp-2", mlKey: dummyBase64String(1184) } as MajikContact,
-        { fingerprint: "fp-1", mlKey: dummyBase64String(1184) } as MajikContact, // Duplicate
+        buildContact("fp-1"),
+        buildContact("fp-2"),
+        buildContact("fp-1"), // Duplicate
       ];
 
       const recipients =
@@ -332,8 +343,8 @@ describe("MajikEnvelope Class Unit Tests", () => {
     it("should throw an error if a contact lacks an ML-KEM key", async () => {
       const mockContactWithoutKey = {
         fingerprint: dummyBase64String(32),
-        mlKey: "",
-      } as MajikContact;
+        getPublicKey: () => undefined,
+      } as unknown as MajikContact;
 
       await expect(
         MajikEnvelope.buildMajikRecipientFromContact(mockContactWithoutKey),
