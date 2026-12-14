@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { link, mkdir, open, rename, rm, stat, unlink } from "node:fs/promises";
+import type { FileHandle } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import { CliError } from "./errors.js";
 
@@ -16,7 +17,7 @@ export function resolvePath(path: string): string {
 
 export async function readBoundedFile(path: string, maximum = MAX_CLI_INPUT_BYTES): Promise<Uint8Array> {
   const absolute = resolvePath(path);
-  let handle;
+  let handle: FileHandle | undefined;
   try {
     handle = await open(absolute, "r");
     const info = await handle.stat();
@@ -51,7 +52,7 @@ export async function writeAtomicFile(
   const absolute = resolvePath(path);
   await mkdir(dirname(absolute), { recursive: true, mode: 0o700 });
   const temporary = resolve(dirname(absolute), ".mjkmsg-" + randomUUID() + ".tmp");
-  let handle;
+  let handle: FileHandle | undefined;
   try {
     handle = await open(temporary, "wx", 0o600);
     let offset = 0;
