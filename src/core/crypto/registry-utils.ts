@@ -12,8 +12,7 @@ export function assertPositiveInteger(value: unknown, field: string): asserts va
 export function assertNonEmptyString(value: unknown, field: string): asserts value is string {
   if (typeof value !== "string" || value.trim().length === 0) throw new TypeError(`${field} must be a non-empty string`);
 }
-/** Validate a byte-length constraint declaration. */
-/** Assert that a byte buffer satisfies its declared length constraint. */
+/** Validate an exact or inclusive ranged byte-length constraint. */
 export function assertByteLengthConstraint(constraint: ByteLengthConstraint, field: string): void {
   if (typeof constraint === "number") { assertPositiveInteger(constraint, field); return; }
   if (!constraint || typeof constraint !== "object" ||
@@ -26,6 +25,7 @@ export function assertByteLengthConstraint(constraint: ByteLengthConstraint, fie
 export function matchesByteLengthConstraint(length: number, constraint: ByteLengthConstraint): boolean {
   return typeof constraint === "number" ? length === constraint : length >= constraint.min && length <= constraint.max;
 }
+/** Assert that a byte buffer satisfies its declared length constraint. */
 export function assertByteLength(value: Uint8Array, constraint: ByteLengthConstraint, field: string): void {
   if (!matchesByteLengthConstraint(value.byteLength, constraint)) {
     const expected = typeof constraint === "number" ? String(constraint) : `${constraint.min}–${constraint.max}`;
