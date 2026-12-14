@@ -15,7 +15,7 @@ The canonical encrypted envelope is deterministic CBOR. The same serialized byte
 
 ## 2. Non-negotiable architectural decisions
 
-1. **Protocol generations:** V1 is the first new protocol and default writer. V2 is reserved for a future, separately specified protocol. Existing V3 data is handled only by an isolated read-only legacy adapter.
+1. **Protocol generations:** V1 is the first new protocol and default writer. V2 is reserved for a future, separately specified protocol. Existing V3 code is isolated under protocol/legacy; the current 0.3.x facade remains available during the transition, and V3 becomes read-only when the V1 facade replaces it.
 2. **One canonical representation:** deterministic CBOR is the canonical binary representation. .mjkmsg contains those bytes directly. The scanner string is the standard Base64 encoding of exactly those bytes.
 3. **Distribution is not versioning:** shared and per-recipient are distribution modes within V1, not separate protocol generations.
 4. **Majik Key is authoritative for key algorithms:** import Majik Key directly at runtime and validate KEM handlers against its algorithm registry and KeyId definitions.

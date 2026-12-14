@@ -5,7 +5,8 @@ This checklist is the execution tracker for [MASTERPLAN.md](./MASTERPLAN.md). Ch
 ## PR 1 — Architecture and V1 specification
 
 - [x] Confirm V1/V2 protocol-generation strategy.
-- [x] Define V3 as isolated, read-only legacy compatibility.
+- [x] Move the existing V3 implementation under protocol/legacy and keep a transitional root API alias until V1 is ready.
+- [x] Document the V3 read-only cutover requirement for the 1.0.0 V1 facade.
 - [x] Define .mjkmsg and scanner-string serialization relationship.
 - [x] Define shared and per-recipient distribution semantics.
 - [x] Define the draft V1 CBOR schema and cryptographic transcript boundaries.

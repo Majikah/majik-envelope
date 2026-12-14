@@ -3,13 +3,13 @@
 **Status:** Compatibility policy for the modernization  
 **New protocol writers:** V1 only  
 **Reserved new protocol:** V2  
-**Legacy reader:** Existing V3 only, read-only
+**Legacy boundary:** Existing V3 isolated; becomes read-only at the V1 facade cutover
 
 ## 1. Protocol matrix
 
 | Format | Current writer | New SDK reader | Notes |
 |---|---|---|---|
-| Legacy V3 (0.3.x) | No after migration | Yes, through isolated adapter | Existing 1-byte version + 32-byte fingerprint + JSON payload layout |
+| Legacy V3 (0.3.x) | Yes through the transitional 0.3.x facade; no after V1 cutover | Yes, through isolated adapter | Existing 1-byte version + 32-byte fingerprint + JSON payload layout |
 | MJKMSG V1 | Yes | Yes | Canonical deterministic-CBOR envelope |
 | MJKMSG V2 | No | No until specified | Reserved for a future protocol generation |
 
@@ -23,7 +23,7 @@ The existing 0.3.x implementation writes the legacy scanner prefix followed by B
 - a fixed 32-byte fingerprint field;
 - a JSON payload containing the AES-GCM nonce, ciphertext, and ML-KEM recipient encapsulation/wrapping data.
 
-The old writer is retired when the new V1 writer is enabled. V3 is not modified to accommodate V1 semantics. V3 parsing and decryption remain isolated in a legacy handler.
+The current 0.3.x public facade continues to expose the existing V3 writer during the migration window. That implementation is now physically isolated under protocol/legacy/v3 and is not a foundation for new protocol work. When the V1 writer becomes the public default, the V3 writer is retired and only V3 parsing/decryption remains available in the legacy handler. V3 is not modified to accommodate V1 semantics.
 
 The current repository tests generate legacy V3 envelopes at runtime. These tests are valuable, but they are not provenance-backed binary artifacts from an archived published package build. A real historical fixture should be added only when its exact source release, generation path, byte length, digest, and successful decrypt identity can be recorded.
 

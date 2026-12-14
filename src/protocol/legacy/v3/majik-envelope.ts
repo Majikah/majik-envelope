@@ -5,14 +5,14 @@ import {
   IV_LENGTH,
   mlKemEncapsulate,
   mlKemDecapsulate,
-} from "./core/crypto/crypto-provider.js";
+} from "./crypto-provider.js";
 import {
   arrayBufferToBase64,
   arrayToBase64,
   base64ToArrayBuffer,
   base64ToUint8Array,
-} from "./core/utils.js";
-import { MajikCompressor } from "./core/compressor/majik-compressor.js";
+} from "./utils.js";
+import { MajikCompressor } from "./majik-compressor.js";
 import type {
   EnvelopePayload,
   GroupKey,
@@ -20,8 +20,8 @@ import type {
   MajikEnvelopeJSON,
   MajikKeyFingerprint,
   SinglePayload,
-} from "./core/types.js";
-import { MajikEnvelopeError } from "./core/error.js";
+} from "./types.js";
+import { MajikEnvelopeError } from "../../../core/error.js";
 import { MajikContact } from "@majikah/majik-contact";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -86,6 +86,7 @@ export interface EncryptOptions {
  *   → aesKey         = encryptedAesKey XOR sharedSecret
  *   → plaintext      = AES-GCM-decrypt(aesKey, iv, ciphertext)
  */
+/** @deprecated Legacy V3 writer retained only during migration to the MJKMSG V1 facade. */
 export class MajikEnvelope {
   private readonly _fingerprint: string;
   private readonly _payload: EnvelopePayload;
