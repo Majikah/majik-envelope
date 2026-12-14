@@ -48,9 +48,15 @@ export function parseMJKMSGString(input: string): ParsedMJKMSG {
     throw new MajikEnvelopeError("Invalid MJKMSG scanner prefix");
   }
   const payload = value.slice(MJKMSG_SCANNER_PREFIX.length);
-  // The first two Base64 characters encode the first byte. Hex 03 is Base64 Aw.
-  // The selected adapter performs full canonical Base64 and payload validation.
-  if (payload.startsWith("Aw")) {
+  // Read only the first encoded byte to select the parser. The second Base64
+  // character also contains the top four bits of the next byte, so a V3
+  // payload does not necessarily begin with the literal two-character string
+  // "Aw". Full canonical Base64 validation remains in the selected adapter.
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const first = alphabet.indexOf(payload[0] ?? "");
+  const second = alphabet.indexOf(payload[1] ?? "");
+  const firstByte = first < 0 || second < 0 ? -1 : (first << 2) | (second >> 4);
+  if (firstByte === 3) {
     return Object.freeze({
       version: 3 as const,
       envelope: MajikEnvelopeV3.fromMJKMSGString(value),
