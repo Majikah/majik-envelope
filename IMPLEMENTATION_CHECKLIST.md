@@ -101,8 +101,8 @@ This checklist is the execution tracker for [MASTERPLAN.md](./MASTERPLAN.md). Ch
 
 ## Cross-cutting release gates
 
-- [ ] TypeScript typecheck and production build pass.
-- [ ] Unit and integration suites pass on supported Node.js versions.
+- [x] TypeScript typecheck and production build pass.
+- [x] Unit and integration suites pass on supported Node.js versions (Node 20 and 22).
 - [ ] Browser-compatible core imports do not depend on Node-only modules.
 - [ ] No plaintext or secret keys are serialized, logged, or included in error messages.
 - [ ] Resource limits and decompression-bomb protections are tested.
