@@ -60,17 +60,20 @@ This checklist is the execution tracker for [MASTERPLAN.md](./MASTERPLAN.md). Ch
 
 ## PR 5 — Encryption and distribution
 
-- [ ] Normalize sender, recipient, and decryption identity inputs.
-- [ ] Reject duplicate recipient identities and malformed keys.
-- [ ] Generate a fresh random CEK and independent nonces.
-- [ ] Derive recipient wrapping keys with HKDF; never use KEM shared secrets directly as AEAD keys.
-- [ ] Authenticate each wrapped CEK with the selected AEAD.
-- [ ] Authenticate content metadata and the full recipient-wrapper set as content AAD.
-- [ ] Implement shared-mode encryption and decryption.
-- [ ] Implement per-recipient independent envelope generation.
-- [ ] Enforce that sender inclusion is explicit.
-- [ ] Release no plaintext until authentication succeeds.
-- [ ] Test recipient isolation, wrong keys, tampering, duplicate identities, and cleanup.
+- [x] Normalize sender, recipient, and decryption identity inputs at the protocol boundary.
+- [x] Reject duplicate recipient identities and malformed public/secret key sizes.
+- [x] Generate a fresh random CEK, envelope ID, and independent wrapper/content nonces for every envelope.
+- [x] Derive recipient wrapping keys with HKDF-SHA-256; KEM shared secrets are never used directly as AEAD keys.
+- [x] Authenticate each wrapped CEK with AES-256-GCM and recipient-wrapper AAD.
+- [x] Authenticate content metadata and the full ordered recipient-wrapper set as content AAD.
+- [x] Implement shared-mode multi-recipient encryption and decryption.
+- [x] Implement independent per-recipient envelope generation with independent key material and ciphertext.
+- [x] Keep sender metadata explicit; the sender is not silently added as a recipient.
+- [x] Release no plaintext before content AEAD authentication succeeds.
+- [x] Decompress only after authentication and enforce the authenticated output length and V1 size ceiling.
+- [x] Best-effort zeroize CEKs, KEM shared secrets, and derived wrapping keys in cleanup paths.
+- [x] Test real Majik Key ML-KEM round trips, recipient isolation, wrong keys, wrapper/content tampering, duplicate identities, malformed keys, UTF-8 validation, and compression.
+- [x] Validate with CI on Node 20 and Node 22 (10 test files, 78 tests; typecheck, lint, and build pass).
 
 ## PR 6 — Facade, legacy reader, and CLI
 

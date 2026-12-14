@@ -1,6 +1,6 @@
 # Majik Envelope Modernization Masterplan
 
-**Status:** MJKMSG V1 wire profile frozen for implementation.  
+**Status:** MJKMSG V1 wire profile frozen; encryption and distribution implementation submitted in PR #5.  
 **Target package release:** 1.0.0  
 **Current package baseline:** 0.3.0  
 **Primary reference architecture:** [Majik File](https://github.com/Majikah/majik-file)
