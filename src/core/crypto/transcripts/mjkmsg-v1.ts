@@ -37,7 +37,6 @@ export interface MJKMSGV1KemFingerprintOptions {
 }
 
 /** Suite-registry options for constructing or verifying a V1 transcript. */
-/** Suite-registry options for constructing or verifying a V1 transcript. */
 export interface MJKMSGV1TranscriptOptions extends MJKMSGV1WireOptions {}
 
 const TRANSCRIPT_LIMITS = Object.freeze({
