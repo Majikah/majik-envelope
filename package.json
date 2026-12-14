@@ -16,7 +16,12 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "API_REFERENCE.md",
+    "SECURITY.md",
+    "CLI_REFERENCE.md",
+    "MJKMSG_SPEC.md",
+    "CHANGELOG.md"
   ],
   "bin": {
     "mjkmsg": "./dist/cli/index.js"
