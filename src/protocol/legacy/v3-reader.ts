@@ -125,6 +125,10 @@ export class MajikEnvelopeV3 {
       throw new MajikEnvelopeError("Legacy MJKMSG V3 scanner input must be a string");
     }
     const input = value.trim();
+    const maxScannerCharacters = PREFIX.length + Math.ceil(MAX_LEGACY_V3_BYTES / 3) * 4;
+    if (input.length > maxScannerCharacters) {
+      throw new MajikEnvelopeError("Legacy MJKMSG V3 scanner string exceeds the size limit");
+    }
     if (!input.startsWith(PREFIX)) {
       throw new MajikEnvelopeError("Invalid legacy MJKMSG scanner prefix");
     }
