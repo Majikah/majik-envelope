@@ -1058,8 +1058,6 @@ The complete-envelope ceiling is 1 MiB metadata + 64 MiB ciphertext body + 16-by
 
 ## 18. Reference Documents
 
-## 18. Reference Documents
-
 - [API Reference](./API_REFERENCE.md) — supported package-root classes, types, methods, registries, and examples.
 - [Security](./SECURITY.md) — security model, identity trust boundary, known limitations, and independent-review requirements.
 - [CLI Reference](./CLI_REFERENCE.md) — Node.js command syntax, options, file handling, and passphrase behavior.

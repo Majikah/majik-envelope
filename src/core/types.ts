@@ -11,6 +11,7 @@ export type MajikEnvelopeDistributionMode = "shared" | "per-recipient";
 /** Encoding declaration for plaintext bytes supplied to the envelope API. */
 export type MajikEnvelopeContentEncoding = "binary" | "utf-8";
 
+/** Public account identity fields bound to an encrypted-message recipient. */
 export interface MajikEnvelopePublicIdentity {
   /** Existing Majik Key account identity fingerprint. */
   readonly fingerprint: string;
@@ -40,5 +41,6 @@ export interface MajikEnvelopeContentInput {
   readonly bytes: Uint8Array;
   /** Explicit caller-provided content type. */
   readonly contentType: string;
+  /** Character/binary encoding declaration authenticated with the envelope. */
   readonly encoding: MajikEnvelopeContentEncoding;
 }

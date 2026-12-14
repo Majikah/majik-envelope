@@ -11,7 +11,9 @@ export type MJKMSGV1ContentEncoding = "opaque" | "utf-8";
 
 /** Stable, public application identity fields bound into V1 transcripts. */
 export interface MJKMSGV1Identity {
+  /** Existing stable account fingerprint used for recipient lookup. */
   readonly identityFingerprint: string;
+  /** Canonical public identity/address value bound into V1 transcripts. */
   readonly identityPublicKey: string;
 }
 

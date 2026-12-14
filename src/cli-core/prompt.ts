@@ -3,6 +3,7 @@ import { CliError, UsageError } from "./errors.js";
 const ENV_PASSPHRASE = "MAJIK_ENVELOPE_PASSPHRASE";
 const MAX_PASSPHRASE_LENGTH = 4096;
 
+/** @internal Read a bounded passphrase line from standard input. */
 async function readStdinPassphrase(): Promise<string> {
   const chunks: Buffer[] = [];
   let total = 0;
@@ -21,6 +22,7 @@ async function readStdinPassphrase(): Promise<string> {
   return validate(value);
 }
 
+/** @internal Enforce the non-empty passphrase and character-count bounds. */
 function validate(value: string): string {
   if (value.length === 0) throw new UsageError("Passphrase must not be empty.");
   if (value.length > MAX_PASSPHRASE_LENGTH) {
@@ -29,6 +31,7 @@ function validate(value: string): string {
   return value;
 }
 
+/** @internal Read a passphrase without echoing terminal input. */
 function readHidden(prompt: string): Promise<string> {
   const input = process.stdin;
   if (!input.isTTY || typeof input.setRawMode !== "function") {
@@ -83,6 +86,12 @@ function readHidden(prompt: string): Promise<string> {
   });
 }
 
+/**
+ * Obtain a passphrase from stdin, the configured environment variable, or a hidden terminal prompt.
+ * @param passphraseStdin - When true, read the first line of stdin instead of prompting.
+ * @returns A validated passphrase string.
+ * @throws {CliError} When no safe input source is available or input exceeds limits.
+ */
 export async function getPassphrase(passphraseStdin = false): Promise<string> {
   if (passphraseStdin) return readStdinPassphrase();
   const fromEnvironment = process.env[ENV_PASSPHRASE];
