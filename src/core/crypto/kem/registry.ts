@@ -1,7 +1,9 @@
 import { getAlgorithm } from "@majikah/majik-key";
 import { ImmutableHandlerRegistry } from "../internal/immutable-registry.js";
 import { assertByteLengthConstraint, assertNonEmptyString } from "../registry-utils.js";
+import { ML_KEM_512_HANDLER } from "./ml-kem-512.js";
 import { ML_KEM_768_HANDLER } from "./ml-kem-768.js";
+import { ML_KEM_1024_HANDLER } from "./ml-kem-1024.js";
 import type { KEMHandler } from "./handler.js";
 
 export /** Options controlling construction of the immutable KEM handler registry. */
@@ -49,6 +51,6 @@ export class KEMHandlerRegistry extends ImmutableHandlerRegistry<KEMHandler> {
     super(handlers, (handler) => handler.keyId, "KEM");
   }
 }
+/** Built-in immutable KEM registry, including the three standardized ML-KEM parameter sets. */
 /** Built-in immutable KEM registry, including ML-KEM-768. */
-/** Built-in immutable KEM registry, including ML-KEM-768. */
-export const KEM_HANDLER_REGISTRY = new KEMHandlerRegistry([ML_KEM_768_HANDLER]);
+export const KEM_HANDLER_REGISTRY = new KEMHandlerRegistry([ML_KEM_512_HANDLER, ML_KEM_768_HANDLER, ML_KEM_1024_HANDLER]);
