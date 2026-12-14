@@ -8,6 +8,7 @@ import type {
   DeterministicCborLimits,
   DeterministicCborValue,
 } from "../../core/cbor/index.js";
+import { KeyId } from "@majikah/majik-key";
 import { MajikEnvelopeError } from "../../core/error.js";
 import { ENCRYPTION_HANDLER_REGISTRY } from "../../core/crypto/encryption/registry.js";
 import { resolveHashAlgorithm } from "../../core/crypto/hash/registry.js";
@@ -63,7 +64,7 @@ const CBOR_LIMITS: DeterministicCborLimits = Object.freeze({
 const utf8 = new TextEncoder();
 const ENVELOPE_KEYS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 const IDENTITY_KEYS = [0, 1] as const;
-const RECIPIENT_KEYS = [0, 1, 2, 3, 4, 5] as const;
+const RECIPIENT_KEYS = [0, 1, 2, 3, 4, 5, 6, 7] as const;
 const WRAPPER_KEYS = [0, 1, 2] as const;
 const CONTENT_KEYS = [0, 1, 2] as const;
 const COMPRESSION_KEYS = [0, 1] as const;
@@ -314,6 +315,8 @@ function normalizeRecipient(
     "kemKeyFingerprint",
     "encapsulation",
     "wrapping",
+    "keyAgreementPublicKey",
+    "keyAgreementEphemeralPublicKey",
   ]);
   const identity = normalizeIdentity({
     identityFingerprint: input.identityFingerprint,
@@ -334,6 +337,20 @@ function normalizeRecipient(
   if (!matchesByteLengthConstraint(encapsulation.byteLength, kem.sizes.encapsulation)) {
     fail("recipient.encapsulation has an invalid length for " + suite.kemKeyId);
   }
+
+  if (suite.keyAgreementKeyId !== KeyId.X25519) {
+    fail("Selected suite key-agreement algorithm is unsupported");
+  }
+  const keyAgreementPublicKey = expectExactBytes(
+    input.keyAgreementPublicKey,
+    32,
+    "recipient.keyAgreementPublicKey",
+  );
+  const keyAgreementEphemeralPublicKey = expectExactBytes(
+    input.keyAgreementEphemeralPublicKey,
+    32,
+    "recipient.keyAgreementEphemeralPublicKey",
+  );
 
   const wrapper = expectRecord(input.wrapping, "recipient.wrapping", [
     "algorithm",
@@ -359,6 +376,8 @@ function normalizeRecipient(
     kemKeyId: suite.kemKeyId,
     kemKeyFingerprint,
     encapsulation,
+    keyAgreementPublicKey,
+    keyAgreementEphemeralPublicKey,
     wrapping: Object.freeze({
       algorithm: suite.encryption,
       nonce,
@@ -502,6 +521,8 @@ export function toMJKMSGV1RecipientCBORValue(
       [1, recipient.wrapping.nonce],
       [2, recipient.wrapping.ciphertext],
     ])],
+    [6, recipient.keyAgreementPublicKey],
+    [7, recipient.keyAgreementEphemeralPublicKey],
   ]);
 }
 
@@ -565,6 +586,8 @@ function decodeRecipientMap(value: unknown): Record<string, unknown> {
       nonce: mapValue(wrapping, 1),
       ciphertext: mapValue(wrapping, 2),
     },
+    keyAgreementPublicKey: mapValue(map, 6),
+    keyAgreementEphemeralPublicKey: mapValue(map, 7),
   };
 }
 
