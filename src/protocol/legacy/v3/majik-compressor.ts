@@ -6,13 +6,17 @@ import {
 import { gzipSync, gunzipSync } from "fflate";
 
 type SupportedInput = string | object | ArrayBuffer | Uint8Array;
+/** Historical V3 compression channel names. */
 export type MajikCompressorType = "str" | "json" | "blob";
+/** Historical V3 compression behavior selection. */
 export type CompressionMode = "binary" | "plaintext";
 
+/** @internal Legacy V3 compression helper; new envelopes use the V1 codec registry. */
 export class MajikCompressor {
   private static PREFIX = "mjkcmp";
   private static initialized = false;
 
+  /** @internal Initialize the legacy compression runtime exactly once. */
   private static async ensureInit() {
     if (!this.initialized) {
       await init(); // only init Zstd for binary mode
