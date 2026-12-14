@@ -205,8 +205,10 @@ function mapValue(map: NumericMap, key: number): DeterministicCborValue {
 function expectArray(value: unknown, label: string): readonly unknown[] {
   if (!Array.isArray(value)) fail(label + " must be an array");
   const length = value.length;
-  if (!Number.isSafeInteger(length) || length < 0 || length > MJKMSG_V1_MAX_RECIPIENTS) {
-    fail(label + " exceeds the V1 collection limit");
+  if (!Number.isSafeInteger(length) || length < 1 || length > MJKMSG_V1_MAX_RECIPIENTS) {
+    fail(
+      label + " must contain between 1 and " + MJKMSG_V1_MAX_RECIPIENTS + " entries",
+    );
   }
 
   const keys = Reflect.ownKeys(value);
