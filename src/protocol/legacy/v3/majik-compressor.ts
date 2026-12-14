@@ -301,7 +301,8 @@ export class MajikCompressor {
       const encoded = this.uint8ArrayToBase64(compressed);
       return `${this.PREFIX}:${type}:${encoded}`;
     } finally {
-      secureFill(data, compressed);
+      secureFill(data);
+      secureFill(compressed);
     }
   }
 

@@ -421,7 +421,7 @@ async function prepareContent(
     options.compression.algorithm ?? "compression:zstd",
     "compression.algorithm",
     128,
-  );
+  ) as CompressionAlgorithmId;
   if (!suite.compressionAlgorithms.includes(algorithm)) {
     throw new TypeError("Compression algorithm is not permitted by the selected MJKMSG V1 suite");
   }
