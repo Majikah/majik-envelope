@@ -20,13 +20,15 @@ import {
 import type { MJKMSGV1Envelope, MJKMSGV1Recipient } from "../../../protocol/v1/types.js";
 import type { MJKMSGV1WireOptions } from "../../../protocol/v1/wire.js";
 
-export const MJKMSG_V1_TRANSCRIPT_DOMAIN = Object.freeze({
+export /** Domain-separation labels used by the MJKMSG V1 transcript encoders. */
+const MJKMSG_V1_TRANSCRIPT_DOMAIN = Object.freeze({
   KEM_PUBLIC_KEY_FINGERPRINT: "MajikEnvelope/MJKMSG/V1/kem-public-key-fingerprint",
   RECIPIENT_WRAP_KEY: "MajikEnvelope/MJKMSG/V1/recipient-wrap-key",
   RECIPIENT_WRAP_AAD: "MajikEnvelope/MJKMSG/V1/recipient-wrap-aad",
   CONTENT_AAD: "MajikEnvelope/MJKMSG/V1/content-aad",
 } as const);
 
+/** Suite registry context for deriving a recipient KEM public-key fingerprint. */
 export interface MJKMSGV1KemFingerprintOptions {
   readonly publicKey: Uint8Array;
   readonly keyId: KeyId;
