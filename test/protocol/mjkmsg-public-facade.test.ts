@@ -86,8 +86,18 @@ describe("MJKMSG public facade and version dispatch", () => {
     expect(envelopes.every((entry) => entry instanceof MajikEnvelope)).toBe(true);
     expect(envelopes.every((entry) => entry.distributionMode === "per-recipient")).toBe(true);
     expect(envelopes[0]!.envelopeId).not.toEqual(envelopes[1]!.envelopeId);
-    expect(await envelopes[0]!.decryptText(privateRecipient(accountA))).toBe("per recipient facade");
-    expect(await envelopes[1]!.decryptText(privateRecipient(accountB))).toBe("per recipient facade");
+    // Per-recipient outputs follow canonical identity-fingerprint order,
+    // not the caller's original array order.
+    const envelopeForA = envelopes.find(
+      (entry) => entry.data.recipients[0]!.identityFingerprint === accountA.fingerprint,
+    );
+    const envelopeForB = envelopes.find(
+      (entry) => entry.data.recipients[0]!.identityFingerprint === accountB.fingerprint,
+    );
+    expect(envelopeForA).toBeDefined();
+    expect(envelopeForB).toBeDefined();
+    expect(await envelopeForA!.decryptText(privateRecipient(accountA))).toBe("per recipient facade");
+    expect(await envelopeForB!.decryptText(privateRecipient(accountB))).toBe("per recipient facade");
   });
 
   it("dispatches legacy V3 binary and scanner representations to the read-only adapter", async () => {
