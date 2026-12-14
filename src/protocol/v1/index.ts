@@ -22,6 +22,7 @@ export {
 export type { MJKMSGV1WireOptions } from "./wire.js";
 
 export {
+  MJKMSG_V1_DEFAULT_KEM_KEY_ID,
   MJKMSG_V1_KEM_KEY_ID,
   encryptMJKMSGV1Shared,
   encryptMJKMSGV1PerRecipient,

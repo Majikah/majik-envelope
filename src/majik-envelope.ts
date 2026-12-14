@@ -1,4 +1,5 @@
 import { MajikEnvelopeError } from "./core/error.js";
+import { MJKMSG_V1_CRYPTO_SUITE_REGISTRY } from "./core/crypto/suites/index.js";
 import {
   decryptMJKMSGV1,
   encryptMJKMSGV1PerRecipient,
@@ -107,6 +108,16 @@ export class MajikEnvelope {
     return this.#envelope.suiteId;
   }
 
+  /** KEM algorithm selected by this envelope's immutable V1 suite. */
+  get kemKeyId(): MJKMSGV1Envelope["recipients"][number]["kemKeyId"] {
+    return this.#envelope.recipients[0]!.kemKeyId;
+  }
+
+  /** Key-agreement algorithm selected by this envelope's immutable V1 suite. */
+  get keyAgreementKeyId(): string {
+    return MJKMSG_V1_CRYPTO_SUITE_REGISTRY.require(this.#envelope.suiteId).keyAgreementKeyId;
+  }
+
   /** Shared or per-recipient content-key distribution mode. */
   get distributionMode(): MJKMSGV1Envelope["distributionMode"] {
     return this.#envelope.distributionMode;
@@ -198,8 +209,23 @@ export class MajikEnvelope {
 
   /** Parse exactly one canonical MJKMSG V1 binary envelope. */
   static fromMJKMSG(input: Uint8Array | ArrayBuffer): MajikEnvelope {
+    if (input instanceof Uint8Array && !(input.buffer instanceof ArrayBuffer)) {
+      throw new MajikEnvelopeError("MJKMSG input must not be backed by shared memory");
+    }
+    const inputLength = input instanceof Uint8Array
+      ? input.byteLength
+      : input instanceof ArrayBuffer
+        ? input.byteLength
+        : -1;
+    if (inputLength < 0 || inputLength > MJKMSG_V1_MAX_ENVELOPE_BYTES) {
+      throw new MajikEnvelopeError("MJKMSG input exceeds the V1 envelope size limit");
+    }
     const bytes = input instanceof Uint8Array
-      ? Uint8Array.from(input)
+      ? (() => {
+          const copy = new Uint8Array(input.byteLength);
+          for (let index = 0; index < input.byteLength; index += 1) copy[index] = input[index]!;
+          return copy;
+        })()
       : input instanceof ArrayBuffer
         ? new Uint8Array(input.slice(0))
         : undefined;
@@ -239,6 +265,9 @@ export class MajikEnvelope {
         identityFingerprint: recipient.identityFingerprint,
         identityPublicKey: recipient.identityPublicKey,
         kemKeyId: recipient.kemKeyId,
+        keyAgreementKeyId: this.keyAgreementKeyId,
+        keyAgreementPublicKey: encodeBase64(recipient.keyAgreementPublicKey),
+        keyAgreementEphemeralPublicKey: encodeBase64(recipient.keyAgreementEphemeralPublicKey),
       })),
       content: {
         contentType: this.#envelope.content.contentType,

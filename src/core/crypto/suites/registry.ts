@@ -4,6 +4,7 @@ import type { EncryptionHandlerRegistry } from "../encryption/registry.js";
 import type { KeyDerivationHandlerRegistry } from "../kdf/registry.js";
 import type { CompressionCodecRegistry } from "../compression/registry.js";
 import type { HashHandlerRegistry } from "../hash/registry.js";
+import { KeyId } from "@majikah/majik-key";
 import type { CryptoSuiteV1 } from "./types.js";
 
 /**
@@ -50,6 +51,9 @@ export class CryptoSuiteRegistry extends ImmutableHandlerRegistry<CryptoSuiteV1>
       }
       if (suite.protocolVersion !== 1) {
         throw new TypeError(`Crypto suite ${suite.id} must target protocol version 1`);
+      }
+      if (suite.keyAgreementKeyId !== KeyId.X25519) {
+        throw new TypeError(`Crypto suite ${suite.id} references an unsupported V1 key-agreement algorithm: ${String(suite.keyAgreementKeyId)}`);
       }
       if (!dependencies.kems.has(suite.kemKeyId)) {
         throw new TypeError(`Crypto suite ${suite.id} references an unavailable KEM: ${suite.kemKeyId}`);

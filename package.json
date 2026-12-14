@@ -1,7 +1,7 @@
 {
   "name": "@majikah/majik-envelope",
   "type": "module",
-  "description": "MJKMSG encrypted-message envelopes with deterministic CBOR, ML-KEM-768, HKDF-SHA-256, AES-256-GCM, and multi-recipient distribution.",
+  "description": "MJKMSG V1 hybrid encrypted-message envelopes with selectable ML-KEM-512/768/1024, X25519, HKDF-SHA-256, AES-256-GCM, and multi-recipient distribution.",
   "version": "1.0.0",
   "license": "Apache-2.0",
   "author": "Zelijah",
@@ -65,10 +65,10 @@
     "release:check": "npm run typecheck && npm test && npm run build && npm pack --dry-run"
   },
   "dependencies": {
-    "@bokuweb/zstd-wasm": "^0.0.28",
     "@majikah/majik-contact": "^1.0.0",
     "@majikah/majik-key": "^1.4.0",
     "@noble/hashes": "^2.5.0",
+    "@noble/post-quantum": "^0.8.0",
     "@stablelib/aes": "^2.0.1",
     "@stablelib/gcm": "^2.0.1",
     "@structured-world/structured-zstd": "^0.5.0",

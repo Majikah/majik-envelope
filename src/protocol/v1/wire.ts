@@ -8,6 +8,7 @@ import type {
   DeterministicCborLimits,
   DeterministicCborValue,
 } from "../../core/cbor/index.js";
+import { KeyId } from "@majikah/majik-key";
 import { MajikEnvelopeError } from "../../core/error.js";
 import { ENCRYPTION_HANDLER_REGISTRY } from "../../core/crypto/encryption/registry.js";
 import { resolveHashAlgorithm } from "../../core/crypto/hash/registry.js";
@@ -63,7 +64,7 @@ const CBOR_LIMITS: DeterministicCborLimits = Object.freeze({
 const utf8 = new TextEncoder();
 const ENVELOPE_KEYS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 const IDENTITY_KEYS = [0, 1] as const;
-const RECIPIENT_KEYS = [0, 1, 2, 3, 4, 5] as const;
+const RECIPIENT_KEYS = [0, 1, 2, 3, 4, 5, 6, 7] as const;
 const WRAPPER_KEYS = [0, 1, 2] as const;
 const CONTENT_KEYS = [0, 1, 2] as const;
 const COMPRESSION_KEYS = [0, 1] as const;
@@ -98,6 +99,16 @@ function assertExactObjectKeys(
     actual.some((key) => typeof key !== "string" || !expected.includes(key))
   ) {
     fail(label + " must contain exactly these fields: " + expected.join(", "));
+  }
+
+  // Never read a schema property through ordinary property access until its
+  // own descriptor has been proven to be a plain data property. This prevents
+  // attacker-controlled getters from running during validation.
+  for (const key of expected) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor || !descriptor.enumerable || !Object.prototype.hasOwnProperty.call(descriptor, "value")) {
+      fail(label + "." + key + " must be an enumerable own data property");
+    }
   }
 }
 
@@ -137,7 +148,14 @@ function expectText(
 
 function expectBytes(value: unknown, label: string): Uint8Array {
   if (!(value instanceof Uint8Array)) fail(label + " must be a Uint8Array");
-  return Uint8Array.from(value);
+  if (!(value.buffer instanceof ArrayBuffer)) {
+    fail(label + " must not be backed by shared memory");
+  }
+  const copy = new Uint8Array(value.byteLength);
+  for (let index = 0; index < value.byteLength; index += 1) {
+    copy[index] = value[index]!;
+  }
+  return copy;
 }
 
 function expectExactBytes(value: unknown, length: number, label: string): Uint8Array {
@@ -187,7 +205,27 @@ function mapValue(map: NumericMap, key: number): DeterministicCborValue {
 
 function expectArray(value: unknown, label: string): readonly unknown[] {
   if (!Array.isArray(value)) fail(label + " must be an array");
-  return value;
+  const length = value.length;
+  if (!Number.isSafeInteger(length) || length < 1 || length > MJKMSG_V1_MAX_RECIPIENTS) {
+    fail(
+      label + " must contain between 1 and " + MJKMSG_V1_MAX_RECIPIENTS + " entries",
+    );
+  }
+
+  const keys = Reflect.ownKeys(value);
+  if (keys.length !== length + 1 || !keys.includes("length")) {
+    fail(label + " must be a dense array without custom properties");
+  }
+
+  const snapshot: unknown[] = new Array(length);
+  for (let index = 0; index < length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+    if (!descriptor || !descriptor.enumerable || !Object.prototype.hasOwnProperty.call(descriptor, "value")) {
+      fail(label + " must not contain sparse or accessor-backed entries");
+    }
+    snapshot[index] = descriptor.value;
+  }
+  return snapshot;
 }
 
 function compareUtf8(left: string, right: string): number {
@@ -277,6 +315,8 @@ function normalizeRecipient(
     "kemKeyFingerprint",
     "encapsulation",
     "wrapping",
+    "keyAgreementPublicKey",
+    "keyAgreementEphemeralPublicKey",
   ]);
   const identity = normalizeIdentity({
     identityFingerprint: input.identityFingerprint,
@@ -297,6 +337,20 @@ function normalizeRecipient(
   if (!matchesByteLengthConstraint(encapsulation.byteLength, kem.sizes.encapsulation)) {
     fail("recipient.encapsulation has an invalid length for " + suite.kemKeyId);
   }
+
+  if (suite.keyAgreementKeyId !== KeyId.X25519) {
+    fail("Selected suite key-agreement algorithm is unsupported");
+  }
+  const keyAgreementPublicKey = expectExactBytes(
+    input.keyAgreementPublicKey,
+    32,
+    "recipient.keyAgreementPublicKey",
+  );
+  const keyAgreementEphemeralPublicKey = expectExactBytes(
+    input.keyAgreementEphemeralPublicKey,
+    32,
+    "recipient.keyAgreementEphemeralPublicKey",
+  );
 
   const wrapper = expectRecord(input.wrapping, "recipient.wrapping", [
     "algorithm",
@@ -322,6 +376,8 @@ function normalizeRecipient(
     kemKeyId: suite.kemKeyId,
     kemKeyFingerprint,
     encapsulation,
+    keyAgreementPublicKey,
+    keyAgreementEphemeralPublicKey,
     wrapping: Object.freeze({
       algorithm: suite.encryption,
       nonce,
@@ -465,6 +521,8 @@ export function toMJKMSGV1RecipientCBORValue(
       [1, recipient.wrapping.nonce],
       [2, recipient.wrapping.ciphertext],
     ])],
+    [6, recipient.keyAgreementPublicKey],
+    [7, recipient.keyAgreementEphemeralPublicKey],
   ]);
 }
 
@@ -528,6 +586,8 @@ function decodeRecipientMap(value: unknown): Record<string, unknown> {
       nonce: mapValue(wrapping, 1),
       ciphertext: mapValue(wrapping, 2),
     },
+    keyAgreementPublicKey: mapValue(map, 6),
+    keyAgreementEphemeralPublicKey: mapValue(map, 7),
   };
 }
 

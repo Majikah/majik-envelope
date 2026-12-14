@@ -16,6 +16,8 @@ export interface CryptoSuiteV1 {
   readonly id: CryptoSuiteId;
   readonly protocolVersion: 1;
   readonly kemKeyId: KeyId;
+  /** Static recipient key-agreement algorithm combined with the KEM; V1 currently uses X25519. */
+  readonly keyAgreementKeyId: KeyId;
   readonly kdf: KDFAlgorithmId;
   readonly encryption: EncryptionAlgorithmId;
   readonly hash: HashAlgorithmId;

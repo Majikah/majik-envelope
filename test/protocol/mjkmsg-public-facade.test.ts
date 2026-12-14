@@ -17,8 +17,8 @@ describe("MJKMSG public facade and version dispatch", () => {
 
   beforeAll(async () => {
     [accountA, accountB] = await Promise.all([
-      getTestKey("mjkmsg-facade-a"),
-      getTestKey("mjkmsg-facade-b"),
+      getTestKey("mjkmsg-facade-a", [KeyId.ML_KEM_512, KeyId.ML_KEM_1024]),
+      getTestKey("mjkmsg-facade-b", [KeyId.ML_KEM_512, KeyId.ML_KEM_1024]),
     ]);
   }, 30_000);
 
@@ -32,6 +32,7 @@ describe("MJKMSG public facade and version dispatch", () => {
       identityFingerprint: key.fingerprint,
       identityPublicKey: key.publicKeyBase64,
       kemPublicKey: key.getPublicKey(KeyId.ML_KEM_768),
+      keyAgreementPublicKey: key.getPublicKey(KeyId.X25519),
     };
   }
 
@@ -39,6 +40,7 @@ describe("MJKMSG public facade and version dispatch", () => {
     return {
       ...publicRecipient(key),
       kemSecretKey: key.getPrivateKey(KeyId.ML_KEM_768),
+      keyAgreementSecretKey: key.getPrivateKey(KeyId.X25519),
     };
   }
 
@@ -59,6 +61,30 @@ describe("MJKMSG public facade and version dispatch", () => {
     expect(await parsed.decryptText(privateRecipient(accountA)))
       .toBe("MJKMSG public facade round trip");
     expect(parsed.inspect().authenticated).toBe(false);
+  });
+
+  it("uses an explicitly selected ML-KEM variant through the public facade", async () => {
+    const envelope = await MajikEnvelope.encrypt({
+      recipients: [{
+        identityFingerprint: accountA.fingerprint,
+        identityPublicKey: accountA.publicKeyBase64,
+        kemPublicKey: accountA.getPublicKey(KeyId.ML_KEM_1024),
+        keyAgreementPublicKey: accountA.getPublicKey(KeyId.X25519),
+      }],
+      plaintext: encoder.encode("public facade with ML-KEM-1024"),
+      kemKeyId: KeyId.ML_KEM_1024,
+      contentType: "text/plain",
+      contentEncoding: "utf-8",
+    });
+    expect(envelope.data.recipients[0]!.kemKeyId).toBe(KeyId.ML_KEM_1024);
+    await expect(envelope.decryptText({
+      identityFingerprint: accountA.fingerprint,
+      identityPublicKey: accountA.publicKeyBase64,
+      kemPublicKey: accountA.getPublicKey(KeyId.ML_KEM_1024),
+      kemSecretKey: accountA.getPrivateKey(KeyId.ML_KEM_1024),
+      keyAgreementPublicKey: accountA.getPublicKey(KeyId.X25519),
+      keyAgreementSecretKey: accountA.getPrivateKey(KeyId.X25519),
+    })).resolves.toBe("public facade with ML-KEM-1024");
   });
 
   it("round-trips the scanner string using toMJKMSGString/fromMJKMSGString", async () => {

@@ -3,9 +3,15 @@ import { describe, expect, it } from "vitest";
 import { getTestKey } from "../../helpers/crypto.js";
 import { secureFillMany } from "../../../src/core/crypto/zeroize.js";
 import {
+  ML_KEM_512_HANDLER,
+  ML_KEM_512_PUBLIC_KEY_BYTES,
+  ML_KEM_512_SECRET_KEY_BYTES,
   ML_KEM_768_HANDLER,
   ML_KEM_768_PUBLIC_KEY_BYTES,
   ML_KEM_768_SECRET_KEY_BYTES,
+  ML_KEM_1024_HANDLER,
+  ML_KEM_1024_PUBLIC_KEY_BYTES,
+  ML_KEM_1024_SECRET_KEY_BYTES,
   KEM_HANDLER_REGISTRY,
   KEMHandlerRegistry,
 } from "../../../src/core/crypto/kem/index.js";
@@ -84,6 +90,51 @@ describe("MJKMSG cryptographic handlers", () => {
       expect(KEM_HANDLER_REGISTRY.get(KeyId.ML_KEM_768)).toBe(ML_KEM_768_HANDLER);
       expect(Object.isFrozen(KEM_HANDLER_REGISTRY.list())).toBe(true);
     });
+  });
+
+  describe("additional ML-KEM adapters", () => {
+    const profiles = [
+      {
+        id: KeyId.ML_KEM_512,
+        handler: ML_KEM_512_HANDLER,
+        publicBytes: ML_KEM_512_PUBLIC_KEY_BYTES,
+        secretBytes: ML_KEM_512_SECRET_KEY_BYTES,
+        encapsulationBytes: 768,
+      },
+      {
+        id: KeyId.ML_KEM_1024,
+        handler: ML_KEM_1024_HANDLER,
+        publicBytes: ML_KEM_1024_PUBLIC_KEY_BYTES,
+        secretBytes: ML_KEM_1024_SECRET_KEY_BYTES,
+        encapsulationBytes: 1568,
+      },
+    ] as const;
+
+    for (const profile of profiles) {
+      it(`round-trips ${profile.id} using the matching Majik Key account keypair`, async () => {
+        const account = await getTestKey("mjkmsg-kem-" + profile.id, [profile.id]);
+        let senderSecret: Uint8Array | undefined;
+        let recipientSecret: Uint8Array | undefined;
+        try {
+          const publicKey = account.getPublicKey(profile.id);
+          const secretKey = account.getPrivateKey(profile.id);
+          const encapsulated = profile.handler.encapsulate({ publicKey });
+          senderSecret = encapsulated.sharedSecret;
+          recipientSecret = profile.handler.decapsulate({
+            encapsulation: encapsulated.encapsulation,
+            secretKey,
+          });
+          expect(publicKey.byteLength).toBe(profile.publicBytes);
+          expect(secretKey.byteLength).toBe(profile.secretBytes);
+          expect(encapsulated.encapsulation.byteLength).toBe(profile.encapsulationBytes);
+          expect(senderSecret.byteLength).toBe(32);
+          expect(Array.from(recipientSecret)).toEqual(Array.from(senderSecret));
+        } finally {
+          secureFillMany(senderSecret, recipientSecret);
+          account.lock();
+        }
+      });
+    }
   });
 
   describe("AES-256-GCM handler", () => {

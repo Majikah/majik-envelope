@@ -2,6 +2,8 @@ import { MajikEnvelope, MJKMSG_SCANNER_PREFIX } from "../majik-envelope.js";
 import { MajikEnvelopeV3 } from "./legacy/v3-reader.js";
 import { MajikEnvelopeError } from "../core/error.js";
 
+const MAX_MJKMSG_SCANNER_CHARS = 14 + Math.ceil((128 * 1024 * 1024) / 3) * 4;
+
 /**
  * Result of parsing an envelope that may use the current V1 or historical V3
  * representation. The discriminant narrows the matching envelope API.
@@ -57,6 +59,9 @@ export function parseMJKMSG(input: Uint8Array | ArrayBuffer): ParsedMJKMSG {
 export function parseMJKMSGString(input: string): ParsedMJKMSG {
   if (typeof input !== "string") {
     throw new MajikEnvelopeError("MJKMSG scanner input must be a string");
+  }
+  if (input.length > MAX_MJKMSG_SCANNER_CHARS) {
+    throw new MajikEnvelopeError("MJKMSG scanner input exceeds the legacy compatibility size limit");
   }
   const value = input.trim();
   if (!value.startsWith(MJKMSG_SCANNER_PREFIX)) {

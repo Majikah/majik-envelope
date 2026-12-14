@@ -25,12 +25,16 @@ export interface MJKMSGV1CekWrapper {
   readonly ciphertext: Uint8Array;
 }
 
-/** Recipient identity, KEM encapsulation, and authenticated CEK wrapper. */
+/** Recipient identity, hybrid KEM/key-agreement material, and authenticated CEK wrapper. */
 export interface MJKMSGV1Recipient extends MJKMSGV1Identity {
   readonly kemKeyId: KeyId;
   /** Hash of the actual KEM public key, not the account identity fingerprint. */
   readonly kemKeyFingerprint: Uint8Array;
   readonly encapsulation: Uint8Array;
+  /** Recipient static X25519 public key used by the hybrid key schedule. */
+  readonly keyAgreementPublicKey: Uint8Array;
+  /** Per-envelope ephemeral X25519 public key. */
+  readonly keyAgreementEphemeralPublicKey: Uint8Array;
   readonly wrapping: MJKMSGV1CekWrapper;
 }
 

@@ -4,6 +4,7 @@
  * This module is intentionally outside the browser-compatible protocol core.
  */
 import { parseArgs } from "node:util";
+import { KeyId } from "@majikah/majik-key";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { CliError, UsageError } from "../cli-core/errors.js";
@@ -34,6 +35,7 @@ const HELP = "Majik Envelope — MJKMSG V1\n\n" +
   "  algorithms   List the registered MJKMSG algorithms and suite.\n\n" +
   "Encrypt options:\n" +
   "  --recipient <path>       Majik Key JSON or .mjkkey recipient; repeatable.\n" +
+  "  --kem <KeyId>            pq:ml-kem-512, pq:ml-kem-768, or pq:ml-kem-1024 (default pq:ml-kem-768).\n" +
   "  --distribution <mode>    shared (default) or per-recipient.\n" +
   "  --sender-key <path>      Optional sender identity metadata; not a signature.\n" +
   "  --content-type <type>    Content type (default application/octet-stream).\n" +
@@ -95,6 +97,7 @@ function parseCommandLine(args: readonly string[]): ParsedCommandLine {
     strict: true,
     options: {
       recipient: { type: "string", multiple: true },
+      kem: { type: "string" },
       distribution: { type: "string" },
       output: { type: "string", short: "o" },
       key: { type: "string" },
@@ -126,12 +129,22 @@ function parseCommandLine(args: readonly string[]): ParsedCommandLine {
     throw new UsageError("--to must be scanner or mjkmsg.");
   }
   const recipients = parsed.values.recipient ?? [];
+  const kemKeyId = asString(parsed.values.kem);
+  if (
+    kemKeyId !== undefined &&
+    kemKeyId !== KeyId.ML_KEM_512 &&
+    kemKeyId !== KeyId.ML_KEM_768 &&
+    kemKeyId !== KeyId.ML_KEM_1024
+  ) {
+    throw new UsageError("--kem must be pq:ml-kem-512, pq:ml-kem-768, or pq:ml-kem-1024.");
+  }
   const maxBytes = parseMaxBytes(parsed.values["max-bytes"]);
   return {
     ...(command ? { command } : {}),
     ...(input ? { input } : {}),
     options: {
       recipients,
+      ...(kemKeyId === undefined ? {} : { kemKeyId }),
       ...(distribution === undefined ? {} : { distribution }),
       ...(asString(parsed.values.output) === undefined ? {} : { output: asString(parsed.values.output) }),
       ...(asString(parsed.values.key) === undefined ? {} : { key: asString(parsed.values.key) }),

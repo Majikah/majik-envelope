@@ -36,6 +36,8 @@ function makeRecipient(fingerprint: string, publicKey = "muid:fixture-recipient-
     kemKeyId: "pq:ml-kem-768",
     kemKeyFingerprint: new Uint8Array(32).fill(0x11),
     encapsulation: new Uint8Array(1088).fill(0xa5),
+    keyAgreementPublicKey: new Uint8Array(32).fill(0x66),
+    keyAgreementEphemeralPublicKey: new Uint8Array(32).fill(0x77),
     wrapping: {
       algorithm: "aead:aes-256-gcm",
       nonce: new Uint8Array(12).fill(0x22),
@@ -199,6 +201,22 @@ describe("MJKMSG V1 deterministic-CBOR wire", () => {
         },
       }],
     })).toThrow(/exactly 12 bytes/);
+
+    expect(() => encodeMJKMSGV1Envelope({
+      ...valid,
+      recipients: [{
+        ...valid.recipients[0]!,
+        keyAgreementPublicKey: new Uint8Array(31),
+      }],
+    })).toThrow(/keyAgreementPublicKey must be exactly 32 bytes/);
+
+    expect(() => encodeMJKMSGV1Envelope({
+      ...valid,
+      recipients: [{
+        ...valid.recipients[0]!,
+        keyAgreementEphemeralPublicKey: new Uint8Array(31),
+      }],
+    })).toThrow(/keyAgreementEphemeralPublicKey must be exactly 32 bytes/);
 
     expect(() => encodeMJKMSGV1Envelope({
       ...valid,
