@@ -204,6 +204,22 @@ describe("MJKMSG V1 deterministic-CBOR wire", () => {
 
     expect(() => encodeMJKMSGV1Envelope({
       ...valid,
+      recipients: [{
+        ...valid.recipients[0]!,
+        keyAgreementPublicKey: new Uint8Array(31),
+      }],
+    })).toThrow(/keyAgreementPublicKey must be exactly 32 bytes/);
+
+    expect(() => encodeMJKMSGV1Envelope({
+      ...valid,
+      recipients: [{
+        ...valid.recipients[0]!,
+        keyAgreementEphemeralPublicKey: new Uint8Array(31),
+      }],
+    })).toThrow(/keyAgreementEphemeralPublicKey must be exactly 32 bytes/);
+
+    expect(() => encodeMJKMSGV1Envelope({
+      ...valid,
       encryptedPayload: {
         ...valid.encryptedPayload,
         ciphertext: new Uint8Array(15),
