@@ -35,6 +35,7 @@ const HELP = "Majik Envelope — MJKMSG V1\n\n" +
   "  algorithms   List the registered MJKMSG algorithms and suite.\n\n" +
   "Encrypt options:\n" +
   "  --recipient <path>       Majik Key JSON or .mjkkey recipient; repeatable.\n" +
+  "  --kem <KeyId>            pq:ml-kem-512, pq:ml-kem-768, or pq:ml-kem-1024 (default pq:ml-kem-768).\n" +
   "  --distribution <mode>    shared (default) or per-recipient.\n" +
   "  --sender-key <path>      Optional sender identity metadata; not a signature.\n" +
   "  --content-type <type>    Content type (default application/octet-stream).\n" +
@@ -143,6 +144,7 @@ function parseCommandLine(args: readonly string[]): ParsedCommandLine {
     ...(input ? { input } : {}),
     options: {
       recipients,
+      ...(kemKeyId === undefined ? {} : { kemKeyId }),
       ...(distribution === undefined ? {} : { distribution }),
       ...(asString(parsed.values.output) === undefined ? {} : { output: asString(parsed.values.output) }),
       ...(asString(parsed.values.key) === undefined ? {} : { key: asString(parsed.values.key) }),
