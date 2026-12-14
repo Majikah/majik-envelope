@@ -4,6 +4,7 @@ import { ZSTD_CODEC } from "./zstd.js";
 import type { CompressionCodec } from "./handler.js";
 
 /** Immutable registry of explicitly supported compression codecs. */
+/** Immutable registry of approved compression codecs. */
 export class CompressionCodecRegistry extends ImmutableHandlerRegistry<CompressionCodec> {
   constructor(codecs: readonly CompressionCodec[]) {
     for (const codec of codecs) {
@@ -23,4 +24,5 @@ export class CompressionCodecRegistry extends ImmutableHandlerRegistry<Compressi
   }
 }
 
+/** Built-in compression codec registry. */
 export const COMPRESSION_CODEC_REGISTRY = new CompressionCodecRegistry([ZSTD_CODEC]);
