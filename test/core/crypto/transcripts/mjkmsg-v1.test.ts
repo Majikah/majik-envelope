@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { KeyId } from "@majikah/majik-key";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { describe, expect, it } from "vitest";
@@ -10,6 +11,26 @@ import {
   encodeMJKMSGV1RecipientWrapKeyInfo,
 } from "../../../../src/core/crypto/transcripts/index.js";
 import type { MJKMSGV1Envelope, MJKMSGV1Recipient } from "../../../../src/protocol/v1/index.js";
+
+interface ByteVector {
+  readonly byteLength: number;
+  readonly sha256: string;
+}
+const vectors = JSON.parse(readFileSync(
+  new URL("../../../fixtures/mjkmsg-v1/conformance-vectors.json", import.meta.url),
+  "utf8",
+)) as {
+  readonly vectors: {
+    readonly "recipient-wrap-key-info": ByteVector;
+    readonly "recipient-wrap-aad": ByteVector;
+    readonly "content-aad": ByteVector;
+    readonly "kem-public-key-fingerprint": {
+      readonly publicKeyLength: number;
+      readonly encodedInputByteLength: number;
+      readonly fingerprintSha256: string;
+    };
+  };
+};
 
 function hex(bytes: Uint8Array): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -54,37 +75,38 @@ function envelope(): MJKMSGV1Envelope {
 
 describe("MJKMSG V1 domain-separated transcripts", () => {
   it("matches the frozen KEM public-key fingerprint vector", () => {
-    const publicKey = Uint8Array.from({ length: 1184 }, (_, index) => index % 256);
+    const vector = vectors.vectors["kem-public-key-fingerprint"];
+    const publicKey = Uint8Array.from(
+      { length: vector.publicKeyLength },
+      (_, index) => index % 256,
+    );
     const encodedInput = encodeMJKMSGV1KemPublicKeyFingerprintInput(publicKey, KeyId.ML_KEM_768);
-    expect(encodedInput.byteLength).toBe(1257);
+    expect(encodedInput.byteLength).toBe(vector.encodedInputByteLength);
     expect(hex(computeMJKMSGV1KemPublicKeyFingerprint({
       publicKey,
       keyId: KeyId.ML_KEM_768,
       suiteId: MJKMSG_V1_DEFAULT_SUITE.id,
-    }))).toBe("c28ceb993fd044d5ac51c8b987b716ab4093719f566279e78c065a98cb801770");
+    }))).toBe(vector.fingerprintSha256);
   });
 
   it("matches frozen HKDF info and recipient-wrapper AAD vectors", () => {
     const value = envelope();
     const info = encodeMJKMSGV1RecipientWrapKeyInfo(value, "a".repeat(64));
     const wrapperAad = encodeMJKMSGV1RecipientWrapAAD(value, "a".repeat(64));
-    expect(info.byteLength).toBe(1339);
-    expect(hex(sha256(info))).toBe(
-      "66d6a71c1d7758699bf14dfce8be03f201824541601e48ef3ad639b6d193b9b2",
-    );
-    expect(wrapperAad.byteLength).toBe(1399);
-    expect(hex(sha256(wrapperAad))).toBe(
-      "7ffc0d4785f15c5db9703f443059b5ba6bb760a2f18aec291441dff0b409613c",
-    );
+    const infoVector = vectors.vectors["recipient-wrap-key-info"];
+    const wrapperVector = vectors.vectors["recipient-wrap-aad"];
+    expect(info.byteLength).toBe(infoVector.byteLength);
+    expect(hex(sha256(info))).toBe(infoVector.sha256);
+    expect(wrapperAad.byteLength).toBe(wrapperVector.byteLength);
+    expect(hex(sha256(wrapperAad))).toBe(wrapperVector.sha256);
   });
 
   it("matches the frozen content-AAD vector and binds the full recipient wrapper", () => {
     const value = envelope();
     const aad = encodeMJKMSGV1ContentAAD(value);
-    expect(aad.byteLength).toBe(1480);
-    expect(hex(sha256(aad))).toBe(
-      "d7712c5770900d7d471d0b583dacab625503b2dfa21d8fca413de7d164d3525b",
-    );
+    const vector = vectors.vectors["content-aad"];
+    expect(aad.byteLength).toBe(vector.byteLength);
+    expect(hex(sha256(aad))).toBe(vector.sha256);
 
     const alteredCiphertext = Uint8Array.from(value.recipients[0]!.wrapping.ciphertext);
     alteredCiphertext[0] ^= 0xff;
