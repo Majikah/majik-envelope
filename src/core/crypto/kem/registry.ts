@@ -51,6 +51,9 @@ export class KEMHandlerRegistry extends ImmutableHandlerRegistry<KEMHandler> {
     super(handlers, (handler) => handler.keyId, "KEM");
   }
 }
-/** Built-in immutable KEM registry, including the three standardized ML-KEM parameter sets. */
-/** Built-in immutable KEM registry, including ML-KEM-768. */
-export const KEM_HANDLER_REGISTRY = new KEMHandlerRegistry([ML_KEM_512_HANDLER, ML_KEM_768_HANDLER, ML_KEM_1024_HANDLER]);
+/** Built-in immutable KEM registry for all three stable ML-KEM parameter sets. */
+export const KEM_HANDLER_REGISTRY = new KEMHandlerRegistry([
+  ML_KEM_512_HANDLER,
+  ML_KEM_768_HANDLER,
+  ML_KEM_1024_HANDLER,
+]);
