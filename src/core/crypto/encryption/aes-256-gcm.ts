@@ -3,10 +3,14 @@ import { GCM } from "@stablelib/gcm";
 import { assertByteArray, assertByteLength } from "../registry-utils.js";
 import type { DecryptionInput, EncryptionHandler, EncryptionInput } from "./handler.js";
 
-export const AES_256_GCM_ID = "aead:aes-256-gcm" as const;
-export const AES_256_GCM_KEY_BYTES = 32;
-export const AES_256_GCM_NONCE_BYTES = 12;
-export const AES_256_GCM_TAG_BYTES = 16;
+export /** Stable suite registry identifier for AES-256-GCM. */
+const AES_256_GCM_ID = "aead:aes-256-gcm" as const;
+export /** AES-256 key size in bytes. */
+const AES_256_GCM_KEY_BYTES = 32;
+export /** GCM nonce size in bytes for the MJKMSG profile. */
+const AES_256_GCM_NONCE_BYTES = 12;
+export /** Complete GCM authentication tag size in bytes. */
+const AES_256_GCM_TAG_BYTES = 16;
 
 function validateCommon(key: Uint8Array, nonce: Uint8Array, associatedData: Uint8Array): void {
   assertByteArray(key, "AES-256-GCM key");
