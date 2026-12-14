@@ -317,14 +317,18 @@ async function createEnvelope(
   const suite = suites.require(suiteId);
   const { kem, aead, kdf } = getSuiteHandlers(suiteId, suites);
   const envelopeId = generateRandomBytes(16);
-  const cek = generateRandomBytes(aead.sizes.key as number);
-  const contentNonce = generateRandomBytes(aead.sizes.nonce);
   const encapsulated: EncapsulatedRecipient[] = [];
   const wrapKeys: Uint8Array[] = [];
   const wrappers: MJKMSGV1Recipient[] = [];
+  let cek: Uint8Array | undefined;
+  let contentNonce: Uint8Array | undefined;
   let contentCiphertext: Uint8Array | undefined;
 
   try {
+    // Put CEK generation inside the cleanup scope so a later RNG failure
+    // cannot leave an allocated key outside the finally block.
+    cek = generateRandomBytes(aead.sizes.key as number);
+    contentNonce = generateRandomBytes(aead.sizes.nonce);
     for (const recipient of recipients) {
       const result = await kem.encapsulate({ publicKey: recipient.kemPublicKey });
       if (
