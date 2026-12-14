@@ -1,4 +1,5 @@
 /** Immutable registry with a private backing map and frozen list snapshots. */
+/** Base class for read-only handler registries with unique stable identifiers. */
 export class ImmutableHandlerRegistry<T> {
   readonly #handlers: ReadonlyMap<string, T>;
   constructor(handlers: readonly T[], getId: (handler: T) => string, label: string) {
