@@ -83,10 +83,10 @@ The recipient account must be unlocked for decryption. V1 authenticates the sele
 
 ### Passphrase sources
 
-Supported sources, in precedence order, are:
+Supported sources are checked in this order:
 
-1. MAJIK_ENVELOPE_PASSPHRASE environment variable;
-2. --passphrase-stdin;
+1. --passphrase-stdin, when the option is supplied;
+2. MAJIK_ENVELOPE_PASSPHRASE environment variable;
 3. hidden interactive terminal prompt.
 
 Passphrases are never accepted as command-line arguments. Avoid exposing them through shell history, logs, process listings, or CI output.
