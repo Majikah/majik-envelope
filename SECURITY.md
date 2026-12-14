@@ -1,0 +1,125 @@
+# Majik Envelope Security
+
+**Package release:** 1.0.0  
+**Current writer:** MJKMSG V1  
+**Legacy reader:** MJKMSG V3 (read-only)  
+**Security review status:** The protocol implementation and automated checks are not an independent cryptographic audit. Do not claim production-readiness until an independent review has been completed.
+
+This document describes the format's intended properties, trust boundaries, current limitations, and operational requirements. It is not a security certification.
+
+## 1. Security model and assets
+
+MJKMSG protects bounded message bytes for one or more recipients. Sensitive assets include plaintext content, recipient private KEM keys, KEM shared secrets, content-encryption keys (CEKs), derived wrapping keys, and application identity metadata.
+
+Assume an attacker may read, copy, delay, replay, reorder, or modify envelopes; submit malformed CBOR or excessive lengths; supply duplicate recipients or unknown algorithms; replace sender metadata; submit invalid KEM encapsulations; and observe ciphertext lengths, timing, delivery patterns, and recipient metadata.
+
+The protocol does not protect plaintext after a recipient application has decrypted it. Endpoint, operating-system, key-store, backup, logging, and application security remain critical.
+
+## 2. MJKMSG V1 cryptographic profile
+
+The initial V1 suite combines:
+
+- ML-KEM-768 for post-quantum key establishment;
+- HKDF-SHA-256 to derive recipient-specific CEK-wrapping keys;
+- AES-256-GCM for recipient CEK wrappers and message content;
+- SHA-256 for KEM public-key fingerprinting;
+- restricted deterministic CBOR for canonical envelope encoding;
+- optional Zstandard compression, disabled unless explicitly requested.
+
+The suite registry is immutable and authoritative. An available primitive does not automatically become an authorized writer suite. Unknown suites, handlers, algorithms, protocol versions, and schema versions fail closed. No algorithm substitution or downgrade is attempted.
+
+Each recipient receives a separately derived wrapping key. Recipient and content AEAD operations authenticate domain-separated transcript data. The content is not released until authentication succeeds.
+
+## 3. Identity and key ownership boundary
+
+The V1 core accepts normalized identity strings and raw KEM public/private key bytes. It validates their structure and binds the identity values and KEM public-key fingerprints into the protocol transcripts.
+
+The core does not independently prove that an identity fingerprint or public identity belongs to the supplied KEM keypair or to a real-world person. The integrating application MUST resolve recipient data from a trusted identity/account source and ensure that the identity fields and KEM key material belong to the same account.
+
+For Majik Key integration, obtain the public identity and KEM key from the same validated account. Obtain the private KEM key only after the account has been unlocked. Do not mix identity data or key material from different accounts.
+
+Sender metadata is a claim included in the envelope. It is not a signature, a proof of authorship, or a trusted certificate.
+
+## 4. Authentication and serialization
+
+A successful V1 decrypt authenticates the selected recipient wrapper and the content ciphertext under the suite's AEAD construction. A successful V3 decrypt authenticates its legacy AES-GCM content under the legacy reader.
+
+Parsing, deterministic-CBOR validation, inspect(), and CLI validate/inspect are structural operations. They do not prove ciphertext authenticity. Applications must not equate a well-formed envelope with an authenticated message.
+
+The canonical native V1 representation is deterministic-CBOR bytes. The scanner string is a prefix plus standard padded Base64 of those exact bytes. Strict parsing rejects malformed Base64, malformed CBOR, wrong schema types, duplicate or unordered recipient structures, unknown suites, invalid sizes, and trailing bytes.
+
+V1 and V3 are kept separate. A selected parser's failure is final; the implementation never retries malformed V1 as V3 or vice versa.
+
+## 5. Known limitations
+
+### Sender authentication
+
+Sender identity metadata is not signed. MJKMSG V1 does not provide sender authentication. Use a separately specified and verified signature workflow when message authorship must be established.
+
+### Replay protection
+
+The envelope format does not provide replay prevention. Applications must implement delivery identifiers, expiry, replay caches, or other application-level controls where required.
+
+### Forward secrecy
+
+Encryption to a recipient's long-term KEM public key does not provide forward secrecy against later compromise of the matching long-term secret key. Recipient key rotation and lifecycle policy are application responsibilities.
+
+### Recipient privacy
+
+Shared distribution exposes the recipient list to readers of the envelope. Per-recipient distribution creates independent one-recipient envelopes and does not disclose other recipients through each individual envelope.
+
+### Length and traffic analysis
+
+MJKMSG does not hide ciphertext length, message timing, delivery patterns, or scanner/file transport metadata. These can reveal information even when content encryption is sound.
+
+### Compression side channels
+
+Compression can leak information through output lengths when attacker-controlled and secret data are compressed together. Compression is disabled by default and should be enabled only after assessing the application's content and trust model. The writer retains compression only when it reduces the payload size.
+
+### Endpoint compromise
+
+A compromised endpoint can expose decrypted plaintext, private keys, or passphrases. Envelope encryption does not protect a recipient device after plaintext is returned to the application.
+
+## 6. Resource bounds and parser safety
+
+V1 imposes hard limits, including 128 recipients, 64 MiB plaintext, 1 MiB encoded metadata, 64 MiB compressed content, 64 MiB declared decompressed output, a 68,157,456-byte complete-envelope ceiling, CBOR depth 4, and 4,096 CBOR items. The complete normative table is in MJKMSG_SPEC.md.
+
+Lengths and collection cardinality must be checked before large allocations. Decompression must obey the authenticated expected output length, maximum output size, and configured expansion-ratio limits. Do not bypass these bounds for untrusted input.
+
+## 7. Secret lifecycle
+
+CEKs, KEM shared secrets, KDF intermediates, and derived wrapping keys are cleared in finally blocks where practical. Plaintext buffers returned by decrypt() are owned by the caller and should be cleared after use where practical. CLI operations clear their transient plaintext and derived byte buffers after completion.
+
+JavaScript runtimes, garbage collection, WebAssembly/native libraries, and internal copies prevent a hard guarantee that every copy has been erased. This is best-effort zeroization, not guaranteed memory erasure.
+
+Never log or serialize plaintext, private keys, CEKs, KEM shared secrets, or derived wrapping keys. Error messages should not disclose secret material or dump attacker-controlled payloads.
+
+## 8. CLI operational safety
+
+The Node.js CLI applies bounded regular-file reads, rejects oversized input before reading the whole file, writes output atomically, and refuses to replace existing files unless --overwrite is supplied. On POSIX systems, newly created output files and directories use restrictive permissions; on Windows, access depends on inherited filesystem ACLs.
+
+Passphrases are accepted only through the MAJIK_ENVELOPE_PASSPHRASE environment variable, --passphrase-stdin, or a hidden interactive terminal prompt. They are never accepted as command-line arguments. Avoid exposing secrets in process listings, shell history, logs, or CI output.
+
+CLI inspect and validate commands report structural validity only. They do not authenticate ciphertext.
+
+## 9. Release and audit requirements
+
+Before representing MJKMSG V1 as independently reviewed or production-ready, obtain an independent cryptographic review covering at least:
+
+- KEM handler semantics, invalid encapsulation behavior, and key-size validation;
+- HKDF salt, info framing, and domain separation;
+- AEAD nonce generation, associated-data construction, tag handling, and plaintext release;
+- deterministic-CBOR canonicalization, closed schema enforcement, and parser bounds;
+- shared and per-recipient recipient isolation;
+- compression and decompression bounds, including expansion behavior;
+- secret lifetime and best-effort cleanup;
+- browser and Node runtime boundaries;
+- cross-implementation conformance vectors and historical V3 compatibility evidence.
+
+Automated tests, CodeQL, dependency scanning, type checking, and package dry-runs are valuable checks, but none of them is a substitute for a cryptographic audit.
+
+## 10. Security claim guidance
+
+Do not describe Majik Envelope as unbreakable, quantum-proof, forward-secret, sender-authenticated, replay-proof, anonymous, or recipient-private. Prefer precise claims: MJKMSG V1 uses ML-KEM-768 key establishment and AES-256-GCM authenticated encryption under a frozen suite, with strict parsing and bounded resource limits.
+
+The overall security depends on cryptographic algorithms, implementation correctness, identity binding, key lifecycle, application policy, and endpoint security.
