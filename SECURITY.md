@@ -98,7 +98,7 @@ Never log or serialize plaintext, private keys, CEKs, KEM shared secrets, or der
 
 The Node.js CLI applies bounded regular-file reads, rejects oversized input before reading the whole file, writes output atomically, and refuses to replace existing files unless --overwrite is supplied. On POSIX systems, newly created output files and directories use restrictive permissions; on Windows, access depends on inherited filesystem ACLs.
 
-Passphrases are accepted only through the MAJIK_ENVELOPE_PASSPHRASE environment variable, --passphrase-stdin, or a hidden interactive terminal prompt. They are never accepted as command-line arguments. Avoid exposing secrets in process listings, shell history, logs, or CI output.
+Passphrases are accepted only through --passphrase-stdin, the MAJIK_ENVELOPE_PASSPHRASE environment variable, or a hidden interactive terminal prompt. When --passphrase-stdin is selected it takes precedence; otherwise the environment variable is used before prompting. They are never accepted as command-line arguments. Avoid exposing secrets in process listings, shell history, logs, or CI output.
 
 CLI inspect and validate commands report structural validity only. They do not authenticate ciphertext.
 
