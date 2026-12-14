@@ -24,6 +24,7 @@ export class MajikCompressor {
     }
   }
 
+  /** @internal Convert a legacy V3 input value to a tagged byte representation. */
   private static encodeInput(input: SupportedInput): {
     type: MajikCompressorType;
     data: Uint8Array;
@@ -41,6 +42,7 @@ export class MajikCompressor {
     throw new Error("Unsupported input type for MajikCompressor");
   }
 
+  /** @internal Restore the original legacy V3 value type from decompressed bytes. */
   private static decodeOutput(
     type: MajikCompressorType,
     data: Uint8Array,
@@ -52,6 +54,10 @@ export class MajikCompressor {
   }
 
   // --- Compress input and return string ---
+  /**
+   * @internal Compress using the historical V3 wrapper format.
+   * New V1 writers should use the registered bounded CompressionCodec API.
+   */
   public static async compress(
     mode: CompressionMode,
     input: SupportedInput,
@@ -74,6 +80,7 @@ export class MajikCompressor {
   }
 
   // --- Decompress string with prefix ---
+  /** @internal Decompress a historical V3 compression wrapper. */
   public static async decompress(
     mode: CompressionMode,
     compressedStr: string,
@@ -96,6 +103,7 @@ export class MajikCompressor {
     return this.decodeOutput(type as MajikCompressorType, decompressed);
   }
 
+  /** @internal Decompress and parse a legacy V3 JSON payload. */
   public static async decompressJSON(
     compressedStr: string,
   ): Promise<Record<string, any>> {
@@ -105,12 +113,14 @@ export class MajikCompressor {
     throw new Error("Decompressed data is not JSON");
   }
 
+  /** @internal Decompress a legacy V3 string payload. */
   public static async decompressString(compressedStr: string): Promise<string> {
     const result = await this.decompress("binary", compressedStr);
     if (typeof result === "string") return result;
     throw new Error("Decompressed data is not a string");
   }
 
+  /** @internal Decompress a legacy V3 binary payload. */
   public static async decompressBlob(
     compressedStr: string,
   ): Promise<Uint8Array> {
@@ -119,6 +129,7 @@ export class MajikCompressor {
     throw new Error("Decompressed data is not a blob");
   }
 
+  /** @internal Encode a V3 byte buffer as standard Base64. */
   private static uint8ArrayToBase64(u8: Uint8Array): string {
     let binary = "";
     const chunkSize = 0x8000;
@@ -129,6 +140,7 @@ export class MajikCompressor {
     return btoa(binary);
   }
 
+  /** @internal Decode a V3 Base64 byte field. */
   private static base64ToUint8Array(b64: string): Uint8Array {
     const binary = atob(b64);
     const u8 = new Uint8Array(binary.length);
