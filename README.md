@@ -1,5 +1,11 @@
 # Majik Envelope
 
+[![Developed by Zelijah](https://img.shields.io/badge/Developed%20by-Zelijah-red?logo=github&logoColor=white&style=for-the-badge)](https://thezelijah.world) ![GitHub Sponsors](https://img.shields.io/github/sponsors/jedlsf?style=for-the-badge&label=Sponsors&link=https%3A%2F%2Fgithub.com%2Fsponsors%2Fjedlsf)
+
+![npm](https://img.shields.io/npm/v/@majikah/majik-envelope) ![npm downloads](https://img.shields.io/npm/dm/@majikah/majik-envelope) [![Socket Badge](https://badge.socket.dev/npm/package/@majikah/majik-envelope)](https://badge.socket.dev/npm/package/@majikah/majik-envelope) [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0) ![TypeScript](https://img.shields.io/badge/TypeScript-Ready-blue)
+
+[![IANA MJKMSG](https://img.shields.io/badge/IANA-vnd.majikah.mjkmsg-green?style=for-the-badge)](https://www.iana.org/assignments/media-types/application/vnd.majikah.mjkmsg)
+
 **Majik Envelope** is the encrypted-message envelope library used by the Majikah ecosystem. Version **1.0.0** is the first stable package release and makes MJKMSG V1 the default writer.
 
 MJKMSG V1 uses deterministic CBOR, ML-KEM-768, HKDF-SHA-256, AES-256-GCM, and SHA-256. It supports bounded binary and UTF-8 payloads, shared multi-recipient delivery, and independent per-recipient envelopes. Zstandard compression is optional and disabled by default.
