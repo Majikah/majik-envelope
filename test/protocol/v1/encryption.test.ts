@@ -1,7 +1,6 @@
 import { KeyId } from "@majikah/majik-key";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getTestKey } from "../../helpers/crypto.js";
-import { secureFillMany } from "../../../src/core/crypto/zeroize.js";
 import {
   decodeMJKMSGV1Envelope,
   decryptMJKMSGV1,
@@ -16,7 +15,6 @@ import type {
 } from "../../../src/protocol/v1/index.js";
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
 
 interface TestIdentity {
   readonly publicInput: MJKMSGV1RecipientPublicKey;
