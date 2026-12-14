@@ -12,6 +12,28 @@ MJKMSG V1 uses a hybrid ML-KEM + X25519 key-establishment profile, HKDF-SHA-256,
 
 Historical MJKMSG V3 envelopes remain readable and decryptable through a read-only compatibility adapter. V1 is the only new-format writer.
 
+
+## Need to encrypt a file?
+
+Majik Envelope is designed for encrypted messages and bounded whole-message payloads. MJKMSG V1 can carry arbitrary binary bytes, but it is not a general-purpose file container and does not provide chunked file streaming. Its encrypted content is limited to 64 MiB.
+
+For file encryption—especially larger files or workflows that need bounded-memory streaming—use **[Majik File](https://github.com/Majikah/majik-file)** instead. Majik File creates MJKB V4 containers with chunked encrypted records and an authenticated final manifest, and provides streaming APIs for bounded-memory processing. It also reads existing MJKB V1–V3 files.
+
+Install the library with:
+
+~~~bash
+npm install @majikah/majik-file
+~~~
+
+The `mjkb` CLI can encrypt and decrypt files directly:
+
+~~~bash
+npx mjkb encrypt ./report.pdf --key ./owner.mjkkey
+npx mjkb decrypt ./report.pdf.mjkb --key ./recipient.mjkkey
+~~~
+
+See the [Majik File README](https://github.com/Majikah/majik-file) and [CLI guide](https://github.com/Majikah/majik-file/blob/main/CLI_README.md) for its API, streaming workflows, and compatibility details.
+
 [![Click here for the full API reference](https://img.shields.io/badge/Click_here_for_the_full_API_reference-EA7F05?style=for-the-badge)](./API_REFERENCE.md)
 
 ---
