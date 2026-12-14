@@ -3,6 +3,7 @@ import type { MaybePromise } from "../handler-types.js";
 /** Stable namespace for compression codec identifiers. */
 export type CompressionAlgorithmId = `compression:${string}`;
 
+/** Resource bounds required when decompressing untrusted envelope content. */
 export interface CompressionDecompressionOptions {
   /** Exact decompressed length authenticated by the MJKMSG content descriptor. */
   readonly expectedOutputBytes: number;
@@ -18,6 +19,8 @@ export interface CompressionDecompressionOptions {
 export interface CompressionCodec<Id extends CompressionAlgorithmId = CompressionAlgorithmId> {
   readonly alg: Id;
   readonly name: string;
+  /** Compress one bounded byte sequence. */
   compress(data: Uint8Array, level?: number): MaybePromise<Uint8Array>;
+  /** Decompress under authenticated-size and caller-provided resource limits. */
   decompress(data: Uint8Array, options: CompressionDecompressionOptions): MaybePromise<Uint8Array>;
 }
