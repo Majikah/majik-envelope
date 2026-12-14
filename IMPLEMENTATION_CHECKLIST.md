@@ -98,7 +98,7 @@ This checklist is the execution tracker for [MASTERPLAN.md](./MASTERPLAN.md). Ch
 - [x] Ignore the legacy optional cached-plaintext field when restoring V3 JSON.
 - [x] Add regression coverage for V3 JSON decryption through the read-only adapter.
 - [x] Add the 0.3.x to 0.4.0 breaking API migration guide.
-- [ ] Bump package and lockfile versions to 0.4.0.
+- [x] Bump package and lockfile versions to 0.4.0.
 - [ ] Run release checks and verify package contents.
 - [ ] Merge and publish the package as 0.4.0 before updating Majik Message.
 
