@@ -8,6 +8,7 @@ import type { CompressionAlgorithmId } from "../../core/crypto/compression/handl
 import { ENCRYPTION_HANDLER_REGISTRY } from "../../core/crypto/encryption/registry.js";
 import type { EncryptionHandler } from "../../core/crypto/encryption/handler.js";
 import { KEY_DERIVATION_HANDLER_REGISTRY } from "../../core/crypto/kdf/registry.js";
+import type { KeyDerivationHandler } from "../../core/crypto/kdf/handler.js";
 import { KEM_HANDLER_REGISTRY } from "../../core/crypto/kem/registry.js";
 import type { KEMHandler } from "../../core/crypto/kem/handler.js";
 import { secureFillMany } from "../../core/crypto/zeroize.js";
@@ -292,7 +293,7 @@ async function prepareContent(
 function getSuiteHandlers(suiteId: string, suites: CryptoSuiteRegistry): {
   readonly kem: KEMHandler;
   readonly aead: EncryptionHandler;
-  readonly kdf: ReturnType<typeof KEY_DERIVATION_HANDLER_REGISTRY.require>;
+  readonly kdf: KeyDerivationHandler;
 } {
   const suite = suites.require(suiteId);
   const kem = KEM_HANDLER_REGISTRY.get(suite.kemKeyId);
