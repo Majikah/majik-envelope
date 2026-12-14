@@ -691,13 +691,19 @@ export async function encryptMJKMSGV1Shared(
   let prepared: PreparedContent | undefined;
   try {
     const suites = input.suites ?? MJKMSG_V1_CRYPTO_SUITE_REGISTRY;
+    const selectedDefaultSuite = input.kemKeyId
+      ? getMJKMSGV1SuiteForKem(input.kemKeyId)
+      : MJKMSG_V1_DEFAULT_SUITE;
     const suiteId = normalizeText(
-      input.suiteId ?? MJKMSG_V1_DEFAULT_SUITE.id,
+      input.suiteId ?? selectedDefaultSuite.id,
       "suiteId",
       128,
     );
     const suite = suites.require(suiteId);
     if (suite.protocolVersion !== 1) fail("The selected suite is not approved for MJKMSG V1");
+    if (input.kemKeyId !== undefined && suite.kemKeyId !== input.kemKeyId) {
+      fail("The requested KEM KeyId does not match the selected MJKMSG V1 suite");
+    }
     const sender = normalizeSender(input.sender);
     recipients = normalizeRecipientInputs(input.recipients, suiteId, suites);
     prepared = await prepareContent(input, suiteId, suites);
@@ -706,7 +712,7 @@ export async function encryptMJKMSGV1Shared(
     if (prepared?.ownedCompressedBytes) secureFillMany(prepared.bytes);
     secureFillMany(input.plaintext);
     for (const recipient of recipients) {
-      secureFillMany(recipient.kemPublicKey, recipient.kemKeyFingerprint);
+      secureFillMany(recipient.kemPublicKey, recipient.kemKeyFingerprint, recipient.keyAgreementPublicKey);
     }
   }
 }
