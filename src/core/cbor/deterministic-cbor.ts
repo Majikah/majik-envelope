@@ -1,15 +1,22 @@
 import { MajikEnvelopeError } from "../error.js";
 
+/** Default maximum encoded CBOR payload size in bytes. */
 export const DEFAULT_CBOR_MAX_BYTES = 68_157_456;
+/** Default maximum nested array/map depth. */
 export const DEFAULT_CBOR_MAX_DEPTH = 4;
+/** Default aggregate item budget across all CBOR containers. */
 export const DEFAULT_CBOR_MAX_ITEMS = 4_096;
+/** Default maximum size for one decoded CBOR byte string. */
 export const DEFAULT_CBOR_MAX_BYTE_STRING_BYTES = 67_108_880;
+/** Default maximum UTF-8 byte size for one CBOR text string. */
 export const DEFAULT_CBOR_MAX_TEXT_STRING_BYTES = 256;
 
 const MAX_UINT64 = 0xffff_ffff_ffff_ffffn;
 const MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
 
+/** Unsigned CBOR integer represented without unsafe JavaScript number coercion. */
 export type CborInteger = number | bigint;
+/** Value model supported by the restricted deterministic MJKMSG CBOR codec. */
 export type DeterministicCborValue =
   | null
   | boolean
@@ -19,6 +26,7 @@ export type DeterministicCborValue =
   | readonly DeterministicCborValue[]
   | ReadonlyMap<CborInteger, DeterministicCborValue>;
 
+/** Caller-overridable bounds applied before encoding allocations and during decoding. */
 export interface DeterministicCborLimits {
   readonly maxBytes?: number;
   readonly maxDepth?: number;
@@ -118,14 +126,17 @@ function headBytes(major: number, argument: bigint): Uint8Array {
   return bytes;
 }
 
+/** @internal Stateful encoder that emits the restricted deterministic profile. */
 class CborEncoder {
   private readonly chunks: Uint8Array[] = [];
   private totalBytes = 0;
   private items = 0;
   private readonly utf8 = new TextEncoder();
 
+  /** @internal Create an encoder with already validated resource limits. */
   constructor(private readonly limits: ResolvedLimits) {}
 
+  /** Encode exactly one value into a new byte array. */
   encode(value: DeterministicCborValue): Uint8Array {
     this.writeValue(value, 0);
     const output = new Uint8Array(this.totalBytes);
@@ -229,16 +240,19 @@ class CborEncoder {
   }
 }
 
+/** @internal Stateful decoder that rejects non-canonical and unsupported CBOR forms. */
 class CborDecoder {
   private offset = 0;
   private items = 0;
   private readonly utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
+  /** @internal Create a decoder over one bounded input byte sequence. */
   constructor(
     private readonly bytes: Uint8Array,
     private readonly limits: ResolvedLimits,
   ) {}
 
+  /** Decode exactly one item and reject trailing bytes. */
   decode(): DeterministicCborValue {
     if (this.bytes.byteLength === 0) throw new TypeError("CBOR payload is empty");
     if (this.bytes.byteLength > this.limits.maxBytes) {
