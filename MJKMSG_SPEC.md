@@ -900,6 +900,49 @@ Both values are exactly 32 bytes. The ML-KEM value MUST precede the X25519 value
 
 Synthetic deterministic-CBOR vectors are maintained in `test/fixtures/mjkmsg-v1/conformance-vectors.json`. Implementations MUST compare exact encoded bytes and transcript digests, not only decoded logical values.
 
+### A.5 Deterministic CBOR profile
+
+The encoder and decoder implement the same restricted deterministic-CBOR profile:
+
+- Definite-length byte strings, text strings, arrays, and maps only.
+- Unsigned integers only; negative integers are forbidden.
+- Shortest-form integer and length encodings only.
+- Maps have unsigned integer keys, unique and in ascending deterministic order. Since V1 map keys are unsigned integers, this is ascending numeric order.
+- No floating-point values, tags, undefined values, or unsupported simple values. Boolean and null values are allowed only where the V1 schema specifies them.
+- Text strings must be well-formed UTF-8; replacement decoding is forbidden.
+- No trailing bytes or multiple concatenated top-level CBOR items.
+- The decoder rejects duplicate or unordered map keys, non-shortest encodings, invalid UTF-8, indefinite lengths, unsupported types, and unknown V1 fields.
+- The codec enforces encoded-byte, individual byte-string, text-string, nesting-depth, and item-count bounds. A container and each map key/value count as CBOR data items.
+
+V1 parser limits are a maximum nesting depth of 4 and a maximum of 4,096 CBOR items. The encoder and decoder MUST NOT accept a non-canonical representation merely because it decodes to the same logical values.
+
+### A.6 Frozen V1 resource ceilings
+
+| Resource | Maximum / rule |
+|---|---:|
+| Recipient entries | 1–128 |
+| Encoded metadata | 1 MiB |
+| Plaintext body before compression | 64 MiB |
+| Compressed plaintext body | 64 MiB |
+| Uncompressed length declared in compression map | 64 MiB |
+| Encrypted content ciphertext | 64 MiB + 16-byte AES-GCM tag |
+| Content-type text | 255 UTF-8 bytes |
+| Sender/recipient identity fields | 256 UTF-8 bytes each |
+| Suite and algorithm identifiers | 128 UTF-8 bytes |
+| Envelope ID | Exactly 16 bytes |
+| Maximum built-in KEM encapsulation (ML-KEM-1024) | 1,568 bytes |
+| KEM public-key fingerprint | Exactly 32 bytes |
+| Recipient static and ephemeral X25519 public keys | Exactly 32 bytes each |
+| AES-256-GCM nonce | Exactly 12 bytes |
+| Wrapped CEK ciphertext | Exactly 48 bytes |
+| CBOR nesting depth | 4 |
+| CBOR item count | 4,096 |
+| Complete encoded envelope | 68,157,456 bytes |
+
+**Metadata accounting:** encoded metadata is the complete deterministic-CBOR envelope length minus the raw byte length of the `encryptedPayload.ciphertext` byte-string value. CBOR headers and every other field, including the ciphertext byte-string length header, count toward the 1 MiB metadata ceiling.
+
+The complete-envelope ceiling is 1 MiB metadata + 64 MiB ciphertext body + 16-byte AES-GCM tag. Implementations MAY apply stricter per-operation limits, but MUST NOT exceed these V1 maxima. Lengths MUST be checked before allocating decoded collections or output buffers.
+
 ## Legacy V3 compatibility resource limits
 
 The read-only V3 compatibility reader accepts at most 128 MiB of encoded envelope input. Its ciphertext field is bounded to 90 MiB including the GCM tag to accommodate the historical Base64 compression wrapper; recipient metadata is limited to 128 entries. Historical `mjkcmp` compressed inputs and decompressed outputs are each capped at 64 MiB. Legacy JSON compression also rejects getters, cycles, custom prototypes, sparse arrays, and unsupported values; its object sanitizer enforces maximum nesting of 32, a 100,000-node budget, 9 MiB aggregate source-text budget, and 64 MiB serialized output ceiling. The enclosing binary JSON representation remains within 128 MiB. These limits are applied before Base64 decoding and incrementally during decompression. V3 remains a compatibility reader and must not be selected as a fallback after a V1 parse or authentication error.
