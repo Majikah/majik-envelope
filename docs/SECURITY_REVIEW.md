@@ -1,7 +1,7 @@
 # Majik Envelope Security Review
 
 **Status:** Initial threat model and review checklist  
-**V1 status:** Wire profile frozen for implementation; wire-layer checks are being validated. Not independently reviewed or production-approved.
+**V1 status:** Wire profile frozen; encryption/decryption and distribution workflows implemented in PR 5. Not independently reviewed or production-approved.
 
 This document records the security properties, assumptions, known limitations, and review work required before MJKMSG V1 can be described as production-ready.
 
@@ -102,9 +102,18 @@ Before V1 writer enablement, review:
 
 ## 7. Current implementation boundary
 
-The V1 wire layer implements deterministic-CBOR encoding/decoding, closed-schema validation, suite and primitive-size checks, KEM public-key fingerprints, and domain-separated KDF/AAD transcript encodings.
+The V1 wire and operation layers now implement:
 
-It does not yet implement the complete encryption/decryption writer, recipient-key normalization, or the public facade. Those belong to subsequent implementation stages. Passing wire-layer tests is not evidence of end-to-end cryptographic security and does not constitute an independent security review.
+- Deterministic-CBOR encoding/decoding, closed-schema validation, suite and primitive-size checks, and bounded payload handling.
+- Normalized identity/key input boundaries independent of Majik Contact objects.
+- Fresh per-envelope CEKs, envelope IDs, and independent wrapper/content nonces.
+- ML-KEM-768 encapsulation/decapsulation through Majik Key, HKDF-SHA-256 recipient wrapping-key derivation, and AES-256-GCM wrapper/content authentication.
+- Recipient-wrapper AAD and content AAD binding the ordered recipient-wrapper set.
+- Shared-mode multi-recipient encryption and independent per-recipient envelope generation.
+- Authenticated decryption before decompression or plaintext release, optional Zstandard compression, and best-effort cleanup of CEKs, KEM shared secrets, and derived wrapping keys.
+- Real-primitive round-trip, recipient-isolation, wrong-key, tampering, malformed-input, and compression tests.
+
+The public `MajikEnvelope` facade remains the transitional legacy V3 alias until PR 6. Scanner-string helpers and CLI operations are also deferred. The completed operation tests demonstrate implementation behavior, not a formal security proof or independent cryptographic review. The V1 writer/reader must not be described as production-approved until the protocol, implementation, memory lifecycle, and cross-implementation behavior have undergone independent review.
 
 ## 8. Release language
 
