@@ -45,6 +45,7 @@ export function toMJKMSGRecipient(key: MajikKey): MJKMSGV1RecipientPublicKey {
   };
 }
 
+/** Unlock a CLI-loaded account using an approved passphrase input source. */
 export async function unlockMajikKey(
   key: MajikKey,
   passphraseStdin = false,
