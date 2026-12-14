@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { describe, expect, it } from "vitest";
 import {
@@ -14,6 +15,15 @@ import {
 } from "../../../src/protocol/v1/index.js";
 import type { MJKMSGV1Envelope, MJKMSGV1Recipient } from "../../../src/protocol/v1/index.js";
 import type { DeterministicCborValue } from "../../../src/core/cbor/index.js";
+
+interface ByteVector {
+  readonly byteLength: number;
+  readonly sha256: string;
+}
+const vectors = JSON.parse(readFileSync(
+  new URL("../../fixtures/mjkmsg-v1/conformance-vectors.json", import.meta.url),
+  "utf8",
+)) as { readonly vectors: { readonly "envelope-shared-single": ByteVector } };
 
 function hex(bytes: Uint8Array): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -64,10 +74,9 @@ function asMap(value: unknown): Map<number, DeterministicCborValue> {
 describe("MJKMSG V1 deterministic-CBOR wire", () => {
   it("matches the frozen shared one-recipient envelope vector", () => {
     const encoded = encodeMJKMSGV1Envelope(fixtureEnvelope());
-    expect(encoded.byteLength).toBe(1479);
-    expect(hex(sha256(encoded))).toBe(
-      "65b9db76d031441b542eb61c0a0e1aefd587d807973e8cfedbcfd46f1b751140",
-    );
+    const expected = vectors.vectors["envelope-shared-single"];
+    expect(encoded.byteLength).toBe(expected.byteLength);
+    expect(hex(sha256(encoded))).toBe(expected.sha256);
     expect(encoded.byteLength).toBeLessThanOrEqual(MJKMSG_V1_MAX_ENVELOPE_BYTES);
     expect(MJKMSG_V1_MAX_CIPHERTEXT_BYTES).toBe(64 * 1024 * 1024 + 16);
   });
