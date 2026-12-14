@@ -32,9 +32,11 @@ describe("MJKMSG deterministic CBOR", () => {
       [3, 65_536],
       [4, 0x1_0000_0000n],
     ]));
+    // The decoder uses number for integers within Number.MAX_SAFE_INTEGER
+    // and bigint only for values outside JavaScript's safe integer range.
     expect(decodeDeterministicCbor(encoded)).toEqual(
       new Map<number, DeterministicCborValue>([
-        [0, 24], [1, 255], [2, 256], [3, 65_536], [4, 0x1_0000_0000n],
+        [0, 24], [1, 255], [2, 256], [3, 65_536], [4, 0x1_0000_0000],
       ]),
     );
   });
