@@ -21,4 +21,6 @@ export type * from "./protocol/legacy/v3/types.js";
 
 export * from "./core/error.js";
 export { MessageEnvelope } from "./protocol/legacy/message-envelope.js";
+export * from "./core/cbor/index.js";
 export * from "./core/crypto/index.js";
+export * from "./protocol/v1/index.js";
